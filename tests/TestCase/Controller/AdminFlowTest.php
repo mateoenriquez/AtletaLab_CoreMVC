@@ -26,7 +26,7 @@ class AdminFlowTest extends TestCase
 
     public static function resources(): iterable
     {
-        foreach (['roles' => 'Roles', 'archetypes' => 'Archetypes', 'users' => 'Users', 'objectives' => 'Objectives', 'exercises' => 'Exercises', 'routines' => 'Routines', 'routine-exercises' => 'RoutineExercises', 'workout-logs' => 'WorkoutLogs'] as $path => $model) {
+        foreach (['archetypes' => 'Archetypes', 'users' => 'Users', 'objectives' => 'Objectives', 'exercises' => 'Exercises', 'routines' => 'Routines', 'routine-exercises' => 'RoutineExercises', 'workout-logs' => 'WorkoutLogs'] as $path => $model) {
             yield $model => [$path, $model];
         }
     }
@@ -35,7 +35,19 @@ class AdminFlowTest extends TestCase
     {
         foreach (self::resources() as [$path, $model]) {
             foreach (['', '/view/1', '/add', '/edit/1'] as $action) {
+                if (in_array($model, ['Archetypes', 'Routines', 'RoutineExercises', 'WorkoutLogs'], true) && in_array($action, ['/add', '/edit/1'], true)) {
+                    continue;
+                }
                 yield $path . $action => ['/' . $path . $action];
+            }
+        }
+    }
+
+    public static function writableResources(): iterable
+    {
+        foreach (self::resources() as $model => $row) {
+            if (!in_array($model, ['Archetypes', 'Routines', 'RoutineExercises', 'WorkoutLogs'], true)) {
+                yield $model => $row;
             }
         }
     }
@@ -60,12 +72,12 @@ class AdminFlowTest extends TestCase
     {
         $this->get('/');
         $this->assertResponseOk();
-        $this->assertResponseContains('El progreso empieza aquí.');
+        $this->assertResponseContains('Atletas sin entrenador');
         $this->assertResponseContains('Base de fuerza');
-        $this->assertResponseContains('Press de banca');
+        $this->assertResponseContains('Sesiones recientes');
     }
 
-    #[DataProvider('resources')]
+    #[DataProvider('writableResources')]
     public function testCreatesEachResourceViaHttp(string $path, string $model): void
     {
         $this->enableCsrfToken();
@@ -76,13 +88,12 @@ class AdminFlowTest extends TestCase
         $this->assertSame($before + 1, TableRegistry::getTableLocator()->get($model)->find()->count());
     }
 
-    #[DataProvider('resources')]
+    #[DataProvider('writableResources')]
     public function testEditsEachResourceViaHttp(string $path, string $model): void
     {
         $this->enableCsrfToken();
         $data = TestDatabase::valid($model);
-        if ($model === 'Roles') { $data['code'] = 'ADMIN'; }
-        if ($model === 'Users') { $data['roleId'] = 1; }
+        if ($model === 'Users') { $data['roleId'] = 1; $data['email'] = 'admin@atletalab.test'; unset($data['password']); }
         $this->post('/' . $path . '/edit/1', $data);
         $this->assertResponseCode(302);
         $this->assertHeaderContains('Location', '/' . $path . '/view/1');
@@ -101,14 +112,10 @@ class AdminFlowTest extends TestCase
 
     public static function malformedInputs(): iterable
     {
-        yield ['archetypes', 'Archetypes', 'maxFatigueThreshold'];
         yield ['objectives', 'Objectives', 'targetRepMin'];
         yield ['exercises', 'Exercises', 'muscleGroup'];
         yield ['users', 'Users', 'birthDate'];
         yield ['users', 'Users', 'password'];
-        yield ['routine-exercises', 'RoutineExercises', 'exerciseId'];
-        yield ['routines', 'Routines', 'athleteId'];
-        yield ['workout-logs', 'WorkoutLogs', 'rpe'];
     }
 
     #[DataProvider('malformedInputs')]
@@ -170,31 +177,32 @@ class AdminFlowTest extends TestCase
         $this->assertResponseCode(404);
     }
 
-    public function testRejectsTamperedCascadeAndMissingChildOnEdit(): void
+    public function testAdminCannotBypassPlanEditorOrEditLegacyLogs(): void
     {
         $this->enableCsrfToken();
         $data = array_replace(TestDatabase::valid('RoutineExercises'), ['exerciseId' => 3, 'muscleGroupFilter' => 'Pecho']);
         $this->post('/routine-exercises/add', $data);
-        $this->assertResponseCode(422);
+        $this->assertResponseCode(403);
         $data = TestDatabase::valid('WorkoutLogs');
         unset($data['routineExerciseId']);
         $this->post('/workout-logs/edit/1', $data);
-        $this->assertResponseCode(422);
+        $this->assertResponseCode(403);
         $data = array_replace(TestDatabase::valid('Routines'), ['athleteId' => 5, 'archetypeFilter' => 1]);
         $this->post('/routines/add', $data);
         $this->assertResponseCode(422);
     }
 
-    public function testRetainsCascadeSelectionsWhenEditing(): void
+    public function testRetiresRoutineAndPreservesItsLegacyLogs(): void
     {
-        foreach (['/routine-exercises/edit/1' => ['Pecho', 'Press de banca'], '/routines/edit/1' => ['Lucía Mendoza', 'Adaptación inicial'], '/workout-logs/edit/1' => ['Base de fuerza', 'Press de banca']] as $url => $labels) {
-            $this->get($url);
-            $this->assertResponseOk();
-            foreach ($labels as $label) {
-                $this->assertResponseContains($label);
-            }
-            $this->assertResponseContains('selected="selected"');
-        }
+        $this->enableCsrfToken();
+        $this->post('/routines/delete/1', ['reason' => 'Fin del ciclo original']);
+        $this->assertRedirect('/routines/view/1');
+        $routine = TableRegistry::getTableLocator()->get('Routines')->get(1);
+        $this->assertNotNull($routine->retiredAt);
+        $this->assertSame('Fin del ciclo original', $routine->retireReason);
+        $this->get('/workout-logs/view/1');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Press de banca');
     }
 
     public function testRequiresAuthenticationForHtmlAndJson(): void
@@ -229,11 +237,23 @@ class AdminFlowTest extends TestCase
 
     public function testCsrfIsRequiredForMutationAndGetCannotDelete(): void
     {
-        $this->post('/roles/add', TestDatabase::valid('Roles'));
+        $this->post('/objectives/add', TestDatabase::valid('Objectives'));
         $this->assertResponseCode(403);
         $this->get('/roles/delete/3');
         $this->assertResponseCode(404);
         $this->assertTrue(TableRegistry::getTableLocator()->get('Roles')->exists(['id' => 3]));
+    }
+
+    public function testRolesStayInternalAndArchetypesAreReadOnly(): void
+    {
+        $this->get('/roles');
+        $this->assertResponseCode(404);
+        $this->get('/archetypes');
+        $this->assertResponseOk();
+        $this->assertResponseNotContains('Crear arquetipo');
+        $this->enableCsrfToken();
+        $this->post('/archetypes/edit/1', TestDatabase::valid('Archetypes'));
+        $this->assertResponseCode(404);
     }
 
     public function testMalformedLoginDoesNotReachPasswordHasher(): void

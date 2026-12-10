@@ -41,6 +41,7 @@ class Application extends BaseApplication implements AuthenticationServiceProvid
             ->add(new BodyParserMiddleware())
             ->add(new CsrfProtectionMiddleware([
                 'httponly' => true, 'secure' => (bool)Configure::read('AtletaLab.https'), 'samesite' => 'Lax',
+                'cookieName' => Configure::read('AtletaLab.csrfCookie', 'csrfToken'),
             ]))
             ->add(new LoginThrottleMiddleware())
             ->add(new AuthenticationMiddleware($this));

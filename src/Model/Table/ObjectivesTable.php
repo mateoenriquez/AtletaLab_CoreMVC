@@ -27,6 +27,8 @@ class ObjectivesTable extends AppTable
         $this->integerRange($validator, 'targetRepMin', 1, 50);
         $this->integerRange($validator, 'targetRepMax', 1, 50);
         $this->decimalRange($validator, 'minSuccessRate', 50.0, 100.0);
+        $this->decimalRange($validator, 'minDeficientRate', 0.0, 99.99);
+        $validator->requirePresence('minDeficientRate', false)->allowEmptyString('minDeficientRate');
         $validator->add('targetRepMax', 'coherentRange', [
             'rule' => static fn(mixed $value, array $context): bool => !isset($context['data']['targetRepMin'])
                 || !is_scalar($context['data']['targetRepMin'])
@@ -42,6 +44,8 @@ class ObjectivesTable extends AppTable
         $this->unique($rules, 'code');
         $this->restrictDelete($rules, 'Routines', 'objectiveId');
         $rules->add(static fn(EntityInterface $entity): bool => $entity->get('targetRepMax') >= $entity->get('targetRepMin'), 'coherentRange', ['errorField' => 'targetRepMax', 'message' => self::REP_ERROR]);
+        $rules->add(static fn(EntityInterface $entity): bool => $entity->get('minDeficientRate') === null || (float)$entity->get('minDeficientRate') < (float)$entity->get('minSuccessRate'),
+            'coherentThresholds', ['errorField' => 'minDeficientRate', 'message' => 'Debes fijar el umbral de deficiencia por debajo del umbral de éxito.']);
 
         return $rules;
     }

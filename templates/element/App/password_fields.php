@@ -1,0 +1,3 @@
+<?= $this->Form->control('newPassword', ['type' => 'password', 'value' => '', 'autocomplete' => 'new-password', 'label' => $optional ? 'Contraseña nueva (opcional)' : 'Contraseña nueva', 'required' => !$optional, 'minlength' => 12]) ?>
+<?= $this->Form->control('confirmPassword', ['type' => 'password', 'value' => '', 'autocomplete' => 'new-password', 'label' => 'Repetir contraseña', 'required' => !$optional]) ?>
+<?= $this->Form->control('code', ['label' => 'Código de seis cifras', 'type' => 'text', 'value' => '', 'inputmode' => 'numeric', 'autocomplete' => 'one-time-code', 'maxlength' => 6, 'required' => true]) ?>

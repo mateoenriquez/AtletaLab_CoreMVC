@@ -7,6 +7,8 @@ use Cake\Datasource\EntityInterface;
 
 class WorkoutLogsController extends AdminController
 {
+    protected const READ_ONLY = true;
+
     protected function formOptions(EntityInterface $record): array
     {
         $assignment = $record->get('routineExerciseId') ? $this->fetchTable('RoutineExercises')->find()->where(['id' => $record->get('routineExerciseId')])->first() : null;

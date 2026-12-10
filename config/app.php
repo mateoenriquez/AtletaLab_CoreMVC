@@ -20,7 +20,11 @@ return [
         'paths' => ['plugins' => [ROOT . DS . 'plugins' . DS], 'templates' => [ROOT . DS . 'templates' . DS], 'locales' => [RESOURCES . 'locales' . DS]],
     ],
     'Security' => ['salt' => env('SECURITY_SALT', '')],
-    'AtletaLab' => ['https' => $https],
+    'AtletaLab' => ['https' => $https, 'mail' => [
+        'mode' => env('MAIL_MODE', 'auto'), 'from' => env('MAIL_FROM', ''),
+        'host' => env('MAIL_HOST', ''), 'port' => (int)env('MAIL_PORT', 465),
+        'username' => env('MAIL_USERNAME', ''), 'password' => env('MAIL_PASSWORD', ''),
+    ]],
     'Asset' => ['cacheTime' => '+1 day'],
     'Cache' => [
         'default' => ['className' => FileEngine::class, 'path' => CACHE . 'persistent' . DS, 'prefix' => 'atletalab_', 'duration' => '+1 hour'],
@@ -29,7 +33,7 @@ return [
         'login' => ['className' => FileEngine::class, 'path' => CACHE . 'login' . DS, 'prefix' => 'atletalab_login_', 'duration' => '+15 minutes'],
     ],
     'Error' => ['errorLevel' => E_ALL, 'log' => true, 'trace' => true, 'skipLog' => []],
-    'Debugger' => ['outputMask' => ['password' => '********', 'SECURITY_SALT' => '********', 'DB_PASSWORD' => '********']],
+    'Debugger' => ['outputMask' => ['password' => '********', 'SECURITY_SALT' => '********', 'DB_PASSWORD' => '********', 'MAIL_PASSWORD' => '********', 'code' => '********']],
     'Datasources' => [
         'default' => [
             'className' => Connection::class, 'driver' => Mysql::class, 'persistent' => false,

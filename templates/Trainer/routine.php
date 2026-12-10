@@ -1,0 +1,49 @@
+<?php
+$this->assign('title', $routine['title']);
+$active = $routine['retiredAt'] === null && $routine['closedAt'] === null && $routine['status'] !== 'Completada';
+?>
+<div class="workspace-breadcrumb"><?= $this->Html->link($athlete['firstName'] . ' ' . $athlete['lastName'], ['action' => 'athlete', $athlete['id']]) ?></div>
+<header class="workspace-heading"><div><h1><?= h($routine['title']) ?></h1><p><?= $active ? h($routine['status']) : 'Fuera de entrenamiento' ?><?= $routine['isDemo'] ? ' · Demostración' : '' ?></p></div>
+    <?php if ($active && ($plan['snapshot']['phase'] ?? '') !== 'deload'): ?>
+        <?= $this->Html->link($plan ? 'Editar plan' : 'Publicar plan', ['action' => 'editRoutine', $routine['id']], ['class' => 'workspace-button workspace-button--primary']) ?>
+    <?php endif; ?></header>
+<?php if (!empty($routine['description'])): ?><p><?= h($routine['description']) ?></p><?php endif; ?>
+<?php if ($routine['retiredAt']): ?><p class="workspace-note">Retirada · <?= h($routine['retireReason']) ?></p><?php endif; ?>
+<?= $this->element('Training/deload_return') ?>
+<?php if ($autoProgression): ?>
+    <p class="workspace-note">Límite de aumento automático autorizado <?= h(\App\Service\PlanService::decimal($plan['snapshot']['autoProgression']['maxBasisPoints'])) ?> % por ejercicio.</p>
+<?php endif; ?>
+<section class="workspace-section">
+    <?= $this->element('Training/routine_exercises') ?>
+    <?php if (!$plan): ?>
+        <p class="workspace-note">Publica el plan para registrar sesiones con detalle por serie. El historial anterior se conserva.</p>
+    <?php endif; ?>
+</section>
+<section class="workspace-section"><h2>Evaluación semanal</h2>
+    <?php if ($plan): ?>
+        <?= $this->Form->create(null, ['url' => ['action' => 'evaluate', $routine['id'], '_method' => 'POST'], 'class' => 'workspace-inline']) ?>
+        <?= $this->Form->control('weekStart', ['type' => 'date', 'label' => 'Lunes de una semana terminada', 'value' => $week, 'required' => true]) ?>
+        <?= $this->Form->button('Evaluar semana', ['class' => 'workspace-button workspace-button--primary']) ?><?= $this->Form->end() ?>
+    <?php endif; ?>
+    <?= $this->element('Training/evaluation_list') ?>
+</section>
+<section class="workspace-section"><h2>Sesiones registradas</h2>
+    <?= $this->element('Training/session_range') ?>
+    <?= $this->element('Training/history', ['legacy' => [], 'corrections' => []]) ?>
+</section>
+<?php if ($versions): ?>
+<section class="workspace-section"><h2>Versiones del plan</h2><?php foreach ($versions as $version): ?>
+    <details class="workspace-disclosure"><summary>Versión <?= (int)$version['versionNo'] ?> · <?= h($version['reason']) ?> <small><?= h(\App\Service\TrainingCalendar::fromUtc($version['effectiveAt'])->format('d/m/Y H:i')) ?></small></summary>
+        <?= $this->element('Training/prescriptions', ['items' => $version['snapshot']['items']]) ?></details>
+<?php endforeach; ?></section>
+<?php endif; ?>
+<?php if ($routine['retiredAt'] === null): ?>
+<section class="workspace-section<?= $active ? ' workspace-section--split' : '' ?>"><?php if ($active): ?><div><h2>Cerrar ejecución</h2>
+    <?= $this->Form->create(null, ['url' => ['action' => 'close', $routine['id'], '_method' => 'POST']]) ?>
+    <?= $this->Form->control('reason', ['options' => ['completed' => 'Objetivo completado', 'fatigue' => 'Abandono por fatiga', 'other' => 'Otro motivo'], 'label' => 'Resultado']) ?>
+    <?= $this->Form->button('Cerrar ejecución', ['class' => 'workspace-button']) ?><?= $this->Form->end() ?></div><?php endif; ?>
+    <div><h2>Retirar rutina</h2><?= $this->Form->create(null, ['url' => ['action' => 'retire', $routine['id'], '_method' => 'POST']]) ?>
+    <?= $this->Form->control('reason', ['label' => 'Motivo de retiro', 'required' => true, 'maxlength' => 300, 'id' => 'retire-reason']) ?>
+    <?= $this->Form->button('Retirar del listado activo', ['class' => 'workspace-button workspace-button--danger']) ?><?= $this->Form->end() ?></div>
+</section>
+<?php endif; ?>

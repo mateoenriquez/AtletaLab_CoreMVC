@@ -46,6 +46,20 @@ ini_set('intl.default_locale', Configure::read('App.defaultLocale'));
 if (Configure::read('App.fullBaseUrl')) {
     Router::fullBaseUrl(Configure::read('App.fullBaseUrl'));
 }
+$database = Configure::read('Datasources.default');
+$databaseUrl = parse_url((string)($database['url'] ?? '')) ?: [];
+$cacheScope = hash('sha256', implode(':', [
+    $databaseUrl['host'] ?? $database['host'],
+    $databaseUrl['port'] ?? $database['port'],
+    ($databaseUrl['path'] ?? '') ?: '/' . $database['database'],
+]));
+$cacheScope = substr($cacheScope, 0, 16);
+Configure::write('Cache._cake_model_.prefix', 'atletalab_model_' . $cacheScope . '_');
+if (PHP_SAPI === 'cli-server') {
+    Configure::write('Session.cookie', 'atletalab_session_' . $cacheScope);
+    Configure::write('AtletaLab.csrfCookie', 'atletalab_csrf_' . $cacheScope);
+    Configure::write('Cache.login.prefix', 'atletalab_login_' . $cacheScope . '_');
+}
 Cache::setConfig(Configure::consume('Cache'));
 ConnectionManager::setConfig(Configure::consume('Datasources'));
 Log::setConfig(Configure::consume('Log'));

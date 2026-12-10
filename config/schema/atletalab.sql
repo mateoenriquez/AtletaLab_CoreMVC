@@ -24,6 +24,7 @@ CREATE TABLE archetypes (
     deloadPercentage DECIMAL(5,2) NOT NULL,
     maxFatigueThreshold DECIMAL(8,2) NOT NULL,
     rpeLimit DECIMAL(3,1) NOT NULL,
+    plateauFailures INT NULL,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT ck_archetypes_inc CHECK (incPercentage BETWEEN 0.50 AND 50.00),
@@ -36,12 +37,17 @@ CREATE TABLE archetypes (
 CREATE TABLE users (
     id INT AUTO_INCREMENT PRIMARY KEY,
     email VARCHAR(200) NOT NULL UNIQUE,
+    username VARCHAR(30) NULL,
+    avatarInitial VARCHAR(8) NULL,
+    credentialVersion INT NOT NULL DEFAULT 0,
+    UNIQUE KEY uq_users_username (username),
     firstName VARCHAR(50) NOT NULL,
     lastName VARCHAR(50) NOT NULL,
     password VARCHAR(200) NOT NULL,
     birthDate DATE NOT NULL,
     roleId INT NOT NULL,
     archetypeId INT NULL,
+    isDemo BOOLEAN NOT NULL DEFAULT 0,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_users_role FOREIGN KEY (roleId) REFERENCES roles(id),
@@ -55,6 +61,7 @@ CREATE TABLE objectives (
     targetRepMin INT NOT NULL,
     targetRepMax INT NOT NULL,
     minSuccessRate DECIMAL(5,2) NOT NULL,
+    minDeficientRate DECIMAL(5,2) NULL,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT ck_objectives_min CHECK (targetRepMin BETWEEN 1 AND 50),
@@ -82,10 +89,18 @@ CREATE TABLE routines (
     description TEXT NULL,
     status ENUM('Activa', 'En Descarga', 'Estancada', 'Completada') NOT NULL DEFAULT 'Activa',
     athleteId INT NOT NULL,
-    trainerId INT NOT NULL,
+    trainerId INT NULL,
     objectiveId INT NOT NULL,
     effectivenessScore DECIMAL(5,2) DEFAULT 0.00,
     isBestPractice BOOLEAN DEFAULT FALSE,
+    templateVersionId INT NULL,
+    isDemo BOOLEAN NOT NULL DEFAULT 0,
+    retiredAt DATETIME NULL,
+    retiredBy INT NULL,
+    retireReason VARCHAR(300) NULL,
+    closedAt DATETIME NULL,
+    closeReason VARCHAR(20) NULL,
+    finalEvaluationId INT NULL,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     CONSTRAINT fk_routines_athlete FOREIGN KEY (athleteId) REFERENCES users(id),
@@ -101,9 +116,12 @@ CREATE TABLE routine_exercises (
     targetReps INT NOT NULL,
     currentWeight DECIMAL(6,2) NOT NULL,
     projectedWeight DECIMAL(6,2) NOT NULL,
+    retiredAt DATETIME NULL,
+    retiredBy INT NULL,
+    retireReason VARCHAR(300) NULL,
     routineId INT NOT NULL,
     exerciseId INT NOT NULL,
-    CONSTRAINT fk_routine_exercises_routine FOREIGN KEY (routineId) REFERENCES routines(id) ON DELETE CASCADE,
+    CONSTRAINT fk_routine_exercises_routine_history FOREIGN KEY (routineId) REFERENCES routines(id),
     CONSTRAINT fk_routine_exercises_exercise FOREIGN KEY (exerciseId) REFERENCES exercises(id),
     CONSTRAINT ck_routine_exercises_sets CHECK (targetSets > 0),
     CONSTRAINT ck_routine_exercises_reps CHECK (targetReps > 0),
@@ -118,12 +136,180 @@ CREATE TABLE workout_logs (
     rpe DECIMAL(3,1) NOT NULL,
     loggedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     routineExerciseId INT NOT NULL,
-    CONSTRAINT fk_workout_logs_assignment FOREIGN KEY (routineExerciseId) REFERENCES routine_exercises(id) ON DELETE CASCADE,
+    CONSTRAINT fk_workout_logs_assignment_history FOREIGN KEY (routineExerciseId) REFERENCES routine_exercises(id),
     CONSTRAINT ck_workout_logs_sets CHECK (setsCompleted > 0),
     CONSTRAINT ck_workout_logs_reps CHECK (repsAchieved >= 0),
     CONSTRAINT ck_workout_logs_weight CHECK (weightUsed >= 0),
     CONSTRAINT ck_workout_logs_rpe CHECK (rpe > 1.0 AND rpe < 10.0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- BEGIN CORE TABLES
+CREATE TABLE IF NOT EXISTS trainer_responsibilities (
+    athleteId INT PRIMARY KEY,
+    trainerId INT NOT NULL,
+    CONSTRAINT ck_trainer_responsibilities_distinct CHECK (athleteId <> trainerId),
+    FOREIGN KEY (athleteId) REFERENCES users(id),
+    FOREIGN KEY (trainerId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS responsibility_events (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    athleteId INT NOT NULL,
+    trainerId INT NOT NULL,
+    authorId INT NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    FOREIGN KEY (athleteId) REFERENCES users(id),
+    FOREIGN KEY (trainerId) REFERENCES users(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS program_templates (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    code VARCHAR(30) NOT NULL,
+    versionNo INT NOT NULL,
+    title VARCHAR(100) NOT NULL,
+    archetypeId INT NOT NULL,
+    objectiveId INT NOT NULL,
+    isDemo BOOLEAN NOT NULL DEFAULT 0,
+    isShared BOOLEAN NOT NULL DEFAULT 0,
+    exercises JSON NOT NULL,
+    UNIQUE (code, versionNo, isDemo),
+    FOREIGN KEY (archetypeId) REFERENCES archetypes(id),
+    FOREIGN KEY (objectiveId) REFERENCES objectives(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS program_drafts (
+    athleteId INT PRIMARY KEY,
+    authorId INT NOT NULL,
+    templateId INT NOT NULL,
+    savedAt DATETIME NOT NULL,
+    payload JSON NOT NULL,
+    FOREIGN KEY (athleteId) REFERENCES users(id),
+    FOREIGN KEY (authorId) REFERENCES users(id),
+    FOREIGN KEY (templateId) REFERENCES program_templates(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS program_versions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    routineId INT NOT NULL,
+    versionNo INT NOT NULL,
+    authorId INT NOT NULL,
+    effectiveAt DATETIME NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    snapshot JSON NOT NULL,
+    UNIQUE (routineId, versionNo),
+    FOREIGN KEY (routineId) REFERENCES routines(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_sessions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    routineId INT NOT NULL,
+    athleteId INT NOT NULL,
+    trainedAt DATETIME NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    submissionKey VARCHAR(64) NOT NULL UNIQUE,
+    FOREIGN KEY (routineId) REFERENCES routines(id),
+    FOREIGN KEY (athleteId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_revisions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    sessionId INT NOT NULL,
+    versionNo INT NOT NULL,
+    planVersionId INT NOT NULL,
+    authorId INT NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    isVoid BOOLEAN NOT NULL DEFAULT 0,
+    entries JSON NOT NULL,
+    UNIQUE (sessionId, versionNo),
+    FOREIGN KEY (sessionId) REFERENCES training_sessions(id),
+    FOREIGN KEY (planVersionId) REFERENCES program_versions(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_corrections (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    routineId INT NOT NULL,
+    athleteId INT NOT NULL,
+    sessionId INT NULL,
+    baseRevisionId INT NULL,
+    planVersionId INT NOT NULL,
+    trainedAt DATETIME NOT NULL,
+    requestedAt DATETIME NOT NULL,
+    requestKey VARCHAR(64) NOT NULL UNIQUE,
+    kind VARCHAR(12) NOT NULL,
+    reason VARCHAR(300) NOT NULL,
+    entries JSON NOT NULL,
+    status VARCHAR(12) NOT NULL DEFAULT 'pending',
+    resolvedAt DATETIME NULL,
+    reviewedBy INT NULL,
+    FOREIGN KEY (routineId) REFERENCES routines(id),
+    FOREIGN KEY (athleteId) REFERENCES users(id),
+    FOREIGN KEY (sessionId) REFERENCES training_sessions(id),
+    FOREIGN KEY (baseRevisionId) REFERENCES training_revisions(id),
+    FOREIGN KEY (planVersionId) REFERENCES program_versions(id),
+    FOREIGN KEY (reviewedBy) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_evaluations (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    routineId INT NOT NULL,
+    weekStart DATE NOT NULL,
+    versionNo INT NOT NULL,
+    authorId INT NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    fingerprint CHAR(64) NOT NULL,
+    result JSON NOT NULL,
+    UNIQUE (routineId, weekStart, versionNo),
+    FOREIGN KEY (routineId) REFERENCES routines(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_approvals (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    evaluationId INT NOT NULL UNIQUE,
+    planVersionId INT NOT NULL UNIQUE,
+    authorId INT NOT NULL,
+    recordedAt DATETIME NOT NULL,
+    note VARCHAR(300) NOT NULL,
+    FOREIGN KEY (evaluationId) REFERENCES training_evaluations(id),
+    FOREIGN KEY (planVersionId) REFERENCES program_versions(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS training_attention (
+    evaluationId INT PRIMARY KEY,
+    authorId INT NOT NULL,
+    reviewedAt DATETIME NOT NULL,
+    note VARCHAR(300) NOT NULL,
+    FOREIGN KEY (evaluationId) REFERENCES training_evaluations(id),
+    FOREIGN KEY (authorId) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- END CORE TABLES
+
+-- BEGIN ACCOUNT TABLES
+CREATE TABLE IF NOT EXISTS account_email_codes (
+    userId INT NOT NULL,
+    purpose VARCHAR(16) NOT NULL,
+    selector CHAR(32) NOT NULL,
+    digest CHAR(64) NOT NULL,
+    issuedAt INT UNSIGNED NOT NULL,
+    expiresAt INT UNSIGNED NOT NULL,
+    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+    PRIMARY KEY (userId, purpose),
+    FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- END ACCOUNT TABLES
+
+ALTER TABLE routines
+    ADD CONSTRAINT fk_routines_template_version FOREIGN KEY (templateVersionId) REFERENCES program_templates(id),
+    ADD CONSTRAINT fk_routines_final_evaluation FOREIGN KEY (finalEvaluationId) REFERENCES training_evaluations(id),
+    ADD CONSTRAINT fk_routines_retired_by FOREIGN KEY (retiredBy) REFERENCES users(id);
+ALTER TABLE routine_exercises ADD CONSTRAINT fk_assignments_retired_by FOREIGN KEY (retiredBy) REFERENCES users(id);
 
 START TRANSACTION;
 INSERT INTO roles (id, code, name, description) VALUES
@@ -184,4 +370,6 @@ INSERT INTO workout_logs (id, setsCompleted, repsAchieved, weightUsed, rpe, rout
     (3, 3, 10, 40.00, 7.5, 3), (4, 2, 6, 37.50, 6.0, 4),
     (5, 4, 5, 65.00, 8.0, 5), (6, 4, 5, 80.00, 8.5, 6),
     (7, 3, 12, 15.00, 9.5, 7), (8, 3, 10, 30.75, 7.5, 1);
+
+INSERT INTO trainer_responsibilities (athleteId, trainerId) VALUES (4, 2), (5, 2), (6, 3), (7, 3);
 COMMIT;

@@ -27,7 +27,9 @@ class AdminHelper extends Helper
             return '<span class="muted">Sin asignar</span>';
         }
         if ($field === 'status') {
-            return $this->status((string)$value);
+            $label = $record->get('retiredAt') ? 'Retirada' : ($record->get('closedAt') && $value !== 'Completada' ? 'Cerrada' : $value);
+
+            return $this->status((string)$label);
         }
         if (($meta['type'] ?? '') === 'checkbox') {
             return '<span class="tag ' . ($value ? 'tag-green' : 'tag-neutral') . '">' . ($value ? 'Sí' : 'No') . '</span>';
@@ -43,7 +45,7 @@ class AdminHelper extends Helper
         if (is_object($value) && method_exists($value, 'format')) {
             return h($value->format('d/m/Y'));
         }
-        if (isset($meta['relatedController']) && $record->get($field)) {
+        if (isset($meta['relatedController']) && $meta['relatedController'] !== 'Roles' && $record->get($field)) {
             return $this->Html->link((string)$value, ['controller' => $meta['relatedController'], 'action' => 'view', $record->get($field)], ['class' => 'relation-link']);
         }
         if (($meta['type'] ?? '') === 'number' && ($meta['step'] ?? '1') !== '1') {

@@ -15,7 +15,7 @@ class RoutineExercisesTable extends AppTable
         $this->setDisplayField('displayName');
         $this->belongsTo('Routines', ['foreignKey' => 'routineId', 'joinType' => 'INNER']);
         $this->belongsTo('Exercises', ['foreignKey' => 'exerciseId', 'joinType' => 'INNER']);
-        $this->hasMany('WorkoutLogs', ['foreignKey' => 'routineExerciseId', 'dependent' => true, 'cascadeCallbacks' => true]);
+        $this->hasMany('WorkoutLogs', ['foreignKey' => 'routineExerciseId']);
     }
 
     public function validationDefault(Validator $validator): Validator
@@ -34,6 +34,7 @@ class RoutineExercisesTable extends AppTable
     {
         $this->reference($rules, 'routineId', 'Routines');
         $this->reference($rules, 'exerciseId', 'Exercises');
+        $this->restrictDelete($rules, 'WorkoutLogs', 'routineExerciseId');
 
         return $rules;
     }

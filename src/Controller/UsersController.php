@@ -19,6 +19,12 @@ class UsersController extends AdminController
     protected function validateForm(EntityInterface $record): void
     {
         if (!$record->isNew() && (string)$record->get('id') === (string)$this->Authentication->getIdentity()->getIdentifier()) {
+            if ($record->isDirty('email')) {
+                $record->setError('email', ['self' => 'El correo de tu propia cuenta requiere otro administrador.']);
+            }
+            if ($record->isDirty('password')) {
+                $record->setError('password', ['self' => 'Cambia tu contraseña desde Mi cuenta con el código de verificación.']);
+            }
             $role = $this->positiveId($record->get('roleId')) ? $this->fetchTable('Roles')->find()->where(['id' => $record->get('roleId')])->first() : null;
             if (!$role || $role->code !== 'ADMIN') {
                 $record->setError('roleId', ['selfRole' => 'No puedes retirar tu propio rol Administrador mientras usas el panel.']);
@@ -33,11 +39,17 @@ class UsersController extends AdminController
         $result = $this->Authentication->getResult();
         if ($result && $result->isValid()) {
             $user = $this->fetchTable()->find()->contain(['Roles'])->where(['Users.id' => $this->Authentication->getIdentity()->getIdentifier()])->first();
-            if ($user && $user->role->code === 'ADMIN') {
-                return $this->redirect(['controller' => 'Dashboard', 'action' => 'index']);
+            if ($user && !$this->credentialsMatch($user)) {
+                $this->Authentication->logout();
+
+                return $this->redirect(['action' => 'login']);
+            }
+            $landing = self::ROLE_LANDING[$user?->role?->code ?? ''] ?? null;
+            if ($landing !== null) {
+                return $this->redirect(['controller' => $landing, 'action' => 'index']);
             }
             $this->Authentication->logout();
-            $this->Flash->error('Este panel requiere una cuenta con rol Administrador.');
+            $this->Flash->error('La cuenta no tiene un rol habilitado para entrar.');
             $this->response = $this->response->withStatus(403);
         } elseif ($this->request->is('post')) {
             $this->Flash->error('Correo o contraseña incorrectos.');
@@ -51,6 +63,7 @@ class UsersController extends AdminController
     {
         $this->request->allowMethod(['post']);
         $this->Authentication->logout();
+        $this->request->getSession()->delete('Account');
         $this->request->getSession()->renew();
 
         return $this->redirect(['action' => 'login']);

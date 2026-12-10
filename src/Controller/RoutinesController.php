@@ -3,32 +3,82 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
-use Cake\Datasource\EntityInterface;
+use App\Model\Table\RoutinesTable;
+use App\Service\ExerciseCatalog;
+use App\Service\PlanService;
+use App\Service\TrainingCalendar;
+use App\Service\TrainingStore;
+use Cake\Http\Response;
+use Cake\ORM\Query\SelectQuery;
 
 class RoutinesController extends AdminController
 {
-    protected function formOptions(EntityInterface $record): array
-    {
-        $athlete = $record->get('athleteId') ? $this->fetchTable('Users')->find()->where(['id' => $record->get('athleteId')])->first() : null;
-        $selected = $this->selectedFilter('archetypeFilter', $athlete?->archetypeId ?? '');
-        $this->set('filterValues', ['archetypeFilter' => $selected]);
-        $this->set('cascade', ['parent' => 'archetypeFilter', 'child' => 'athleteId', 'controller' => 'Users', 'action' => 'athletesByArchetype', 'mode' => 'path']);
-        $id = $this->positiveId($selected);
-        $athletes = $id ? $this->userOptions($this->fetchTable('Users')->find()->innerJoinWith('Roles', static fn($query) => $query->where(['Roles.code' => 'ATHLETE']))->where(['Users.archetypeId' => $id])) : [];
+    protected const READ_ONLY = true;
+    protected const CAN_RETIRE = true;
 
-        return [
-            'archetypeFilter' => $this->fetchTable('Archetypes')->find('list')->orderBy(['name' => 'ASC'])->toArray(),
-            'athleteId' => $athletes,
-            'trainerId' => $this->userOptions($this->fetchTable('Users')->find()->innerJoinWith('Roles', static fn($query) => $query->where(['Roles.code' => 'TRAINER']))),
-            'objectiveId' => $this->fetchTable('Objectives')->find('list')->orderBy(['name' => 'ASC'])->toArray(),
-        ];
+    public function index(): void
+    {
+        parent::index();
+        $this->set('createUrl', ['controller' => 'TrainingAdmin', 'action' => 'addRoutine']);
     }
 
-    protected function validateForm(EntityInterface $record): void
+    public function view(string $id): void
     {
-        $id = $this->positiveId($this->request->getData('archetypeFilter'));
-        if (!$id || !$this->positiveId($record->get('athleteId')) || !$this->fetchTable('Users')->exists(['id' => $record->get('athleteId'), 'archetypeId' => $id])) {
-            $record->setError('athleteId', ['cascade' => 'Selecciona un atleta que pertenezca al arquetipo elegido.']);
+        parent::view($id);
+        $store = new TrainingStore();
+        $routine = $store->routine((int)$id);
+        $plan = $store->latestPlan((int)$id);
+        $items = (new ExerciseCatalog($store))->forPlan($plan['snapshot']['items'] ?? []);
+        $editable = !$routine['retiredAt'] && !$routine['closedAt'] && $routine['status'] !== 'Completada'
+            && ($plan['snapshot']['phase'] ?? '') !== 'deload';
+        $editUrl = $editable ? ['controller' => 'TrainingAdmin', 'action' => 'editRoutine', $id] : null;
+        $this->set(compact('plan', 'items', 'editUrl'));
+    }
+
+    public function delete(string $id): Response
+    {
+        $this->request->allowMethod(['post', 'delete']);
+        try {
+            (new PlanService(new TrainingStore()))->retire(
+                $this->routeId($id), (int)$this->currentUser->id, null,
+                $this->request->getData('reason') ?? 'Retiro administrativo de la rutina', TrainingCalendar::now(),
+            );
+            $this->Flash->success('Rutina retirada. Su historial sigue disponible.');
+        } catch (\DomainException $error) {
+            $this->Flash->error($error->getMessage());
         }
+
+        return $this->redirect(['action' => 'view', $id]);
+    }
+
+    protected function filterIndex(SelectQuery $query): void
+    {
+        if ($this->request->getQuery('scope') === 'open') {
+            $query->where(['Routines.status !=' => 'Completada', 'Routines.closedAt IS' => null, 'Routines.retiredAt IS' => null]);
+        }
+        if ($this->request->getQuery('demo') === '0') {
+            $query->where(['Routines.isDemo' => false]);
+        }
+        $this->set('fixedIndexFilters', array_intersect_key($this->request->getQuery(), array_flip(['scope', 'demo'])));
+        $status = $this->request->getQuery('status');
+        if ($status === 'Retirada') {
+            $query->where(['Routines.retiredAt IS NOT' => null]);
+        } elseif ($status === 'Cerrada') {
+            $query->where(['Routines.retiredAt IS' => null, 'Routines.closedAt IS NOT' => null, 'Routines.status !=' => 'Completada']);
+        } elseif (in_array($status, RoutinesTable::STATUSES, true)) {
+            $query->where(['Routines.retiredAt IS' => null, 'Routines.status' => $status]);
+            if ($status !== 'Completada') {
+                $query->where(['Routines.closedAt IS' => null]);
+            }
+        }
+        $archetype = $this->positiveId($this->request->getQuery('archetype'));
+        if ($archetype !== null) {
+            $query->where(['Athletes.archetypeId' => $archetype]);
+        }
+        $statuses = [...RoutinesTable::STATUSES, 'Cerrada', 'Retirada'];
+        $this->set('indexFilters', [
+            'status' => ['label' => 'Estado', 'options' => array_combine($statuses, $statuses)],
+            'archetype' => ['label' => 'Arquetipo', 'options' => $this->fetchTable('Archetypes')->find('list')->orderBy(['name' => 'ASC'])->toArray()],
+        ]);
     }
 }

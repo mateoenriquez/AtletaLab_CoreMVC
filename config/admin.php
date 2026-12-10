@@ -25,6 +25,7 @@ return [
             'deloadPercentage' => $number('Reducción en descarga (%)', '0.01', 'Entre 0.50 y 50.00.'),
             'maxFatigueThreshold' => $number('Umbral máximo de fatiga', '0.01', 'Mayor que 0 y hasta 10000. Protege el denominador del ratio de fatiga.'),
             'rpeLimit' => $number('RPE límite', '0.1', 'Entre 5.0 y 9.5, con un decimal.'),
+            'plateauFailures' => $number('Fallos para estancamiento', '1', 'El valor vacío usa el valor inicial del arquetipo.') + ['optional' => true],
         ],
     ],
     'Users' => [
@@ -48,6 +49,7 @@ return [
             'targetRepMin' => $number('Repeticiones mínimas', '1', 'Entre 1 y 50.'),
             'targetRepMax' => $number('Repeticiones máximas', '1', 'Entre 1 y 50. Debe ser mayor o igual al mínimo.'),
             'minSuccessRate' => $number('Tasa mínima de éxito (%)', '0.01', 'Entre 50.00 y 100.00.'),
+            'minDeficientRate' => $number('Umbral de deficiencia (%)', '0.01', 'Debe ser menor que el umbral de éxito.') + ['optional' => true],
         ],
     ],
     'Exercises' => [
@@ -61,10 +63,9 @@ return [
         ],
     ],
     'Routines' => [
-        'title' => 'Rutinas', 'singular' => 'rutina', 'description' => 'Conecta personas, objetivos y bloques de progresión.',
+        'title' => 'Rutinas', 'singular' => 'rutina', 'description' => 'Consulta qué plan sigue cada atleta y el estado de su ejecución.',
         'contain' => ['Athletes.Archetypes', 'Trainers', 'Objectives'], 'search' => ['code', 'title'],
-        'index' => ['code', 'title', 'status', 'athleteId', 'effectivenessScore', 'isBestPractice'],
-        'deleteWarning' => 'Se eliminarán también sus ejercicios asignados y todos sus logs de entrenamiento.',
+        'index' => ['title', 'athleteId', 'status', 'effectivenessScore'],
         'fields' => [
             'code' => $code, 'title' => $text('Título'), 'description' => ['label' => 'Descripción', 'type' => 'textarea', 'optional' => true],
             'status' => ['label' => 'Estado', 'type' => 'select', 'options' => array_combine(RoutinesTable::STATUSES, RoutinesTable::STATUSES), 'default' => 'Activa'],
@@ -73,14 +74,13 @@ return [
             'trainerId' => $select('Entrenador', 'trainer.displayName', 'Users'),
             'objectiveId' => $select('Objetivo', 'objective.name', 'Objectives'),
             'effectivenessScore' => $number('Efectividad (%)', '0.01', 'Entre 0.00 y 100.00.') + ['default' => '0.00'],
-            'isBestPractice' => ['label' => 'Marcar como mejor práctica histórica', 'type' => 'checkbox'],
+            'isBestPractice' => ['label' => 'Mejor práctica histórica', 'type' => 'checkbox'],
         ],
     ],
     'RoutineExercises' => [
         'title' => 'Ejercicios de rutina', 'singular' => 'asignación', 'description' => 'Define las series, repeticiones y cargas de cada ejercicio.',
         'contain' => ['Routines', 'Exercises'], 'search' => [],
         'index' => ['routineId', 'exerciseId', 'targetSets', 'targetReps', 'currentWeight', 'projectedWeight'],
-        'deleteWarning' => 'Se eliminarán también todos los logs de esta asignación.',
         'fields' => [
             'routineId' => $select('Rutina', 'routine.title', 'Routines'),
             'muscleGroupFilter' => ['label' => 'Grupo muscular', 'type' => 'select', 'options' => array_combine(ExercisesTable::MUSCLE_GROUPS, ExercisesTable::MUSCLE_GROUPS), 'transient' => true, 'hint' => 'Filtra el catálogo de ejercicios por grupo muscular.'],
@@ -91,7 +91,7 @@ return [
         ],
     ],
     'WorkoutLogs' => [
-        'title' => 'Logs de entrenamiento', 'singular' => 'log', 'description' => 'Registra la respuesta real que alimenta la evaluación de fatiga.',
+        'title' => 'Registros anteriores', 'singular' => 'registro', 'description' => 'Consulta los resúmenes de entrenamiento anteriores al registro por serie.',
         'contain' => ['RoutineExercises.Routines', 'RoutineExercises.Exercises'], 'search' => [],
         'index' => ['routineExerciseId', 'setsCompleted', 'repsAchieved', 'weightUsed', 'rpe', 'loggedAt'],
         'fields' => [

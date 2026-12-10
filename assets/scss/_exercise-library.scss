@@ -1,0 +1,99 @@
+.exercise-filters { margin: 0 0 16px; }
+.exercise-preview { width: 100%; height: 100%; object-fit: contain; display: block; }
+.exercise-table {
+    &__name { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+    &__preview { width: 54px; height: 48px; border-radius: 5px; background: #f3f6fb; object-fit: contain; }
+}
+.exercise-library {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+    gap: 10px;
+
+    &__count { color: var(--muted); font-size: .87rem; }
+    &__item { min-height: 85px; display: grid; grid-template-columns: 60px 1fr 14px; gap: 12px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); background: #fff; border-radius: 9px; color: var(--ink); }
+    &__item:hover { border-color: #93adeb; }
+    &__media { display: block; width: 60px; height: 60px; border-radius: 7px; background: #edf2fa; overflow: hidden; }
+    &__text { display: grid; gap: 4px; }
+    &__text span { font-size: .8rem; color: #536783; }
+    &__arrow { color: var(--blue); font-size: 1.25rem; }
+}
+.exercise-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr);
+    gap: 20px;
+    padding: clamp(15px, 3vw, 24px);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+
+    &__information h2 { margin: 0; }
+    &__information p { color: #475c78; margin-bottom: 0; }
+    &__facts { display: grid; gap: 10px; }
+    &__facts dt { color: #536783; font-size: .82rem; }
+    &__facts dd { margin: 0; font-weight: 700; }
+    &__image { background: #f5f7fb; border-radius: 9px; min-height: 150px; height: clamp(160px, 20vw, 230px); overflow: hidden; }
+    &__image--standalone { max-width: 380px; }
+}
+.exercise-charts { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; }
+.exercise-chart {
+    padding: 15px;
+    border: 1px solid var(--line);
+    background: #fff;
+    border-radius: 9px;
+
+    h3 { margin: 0; font-size: 1rem; }
+    &__latest { display: grid; gap: 3px; margin: 10px 0 18px; }
+    &__latest strong { color: var(--blue-dark); font-size: 1.35rem; }
+    &__latest span, small { font-size: .78rem; color: #526683; }
+    &__series { margin: 0; padding: 0; list-style: none; display: grid; gap: 5px; }
+    &__series li { display: grid; grid-template-columns: 3.5rem minmax(0, 1fr) 4.4rem; align-items: center; gap: 8px; font-size: .83rem; }
+    &__series span { text-align: right; font-variant-numeric: tabular-nums; }
+    meter { width: 100%; }
+}
+.exercise-chart meter::-webkit-meter-optimum-value, .routine-detail meter::-webkit-meter-optimum-value { background: #2760db; }
+.exercise-chart meter::-moz-meter-bar, .routine-detail meter::-moz-meter-bar { background: #2760db; }
+.exercise-session { background: #fff; }
+.exercise-session__sets { padding-left: 28px; }
+.routine-shelf {
+    margin-block: 19px;
+    & > summary { cursor: pointer; padding-block: 8px; border-bottom: 1px solid var(--line); }
+    & > summary span { margin-left: 6px; color: #536783; }
+    & h3 { margin: 14px 0 8px; font-size: .9rem; color: #536783; }
+    &__cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 10px; list-style: none; padding: 0; }
+    &__card { display: grid; gap: 5px; padding: 13px 14px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); min-height: 100%; }
+    &__card:hover { border-color: #93adeb; }
+    &__heading { display: flex; align-items: start; flex-wrap: wrap; gap: 5px 10px; justify-content: space-between; }
+    &__athlete, &__exercises { font-size: .83rem; color: #536783; }
+}
+.routine-detail {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(240px, .75fr);
+    align-items: start;
+    gap: 14px;
+
+    &__plan, &__summary { padding: clamp(13px, 2vw, 20px); border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+    &__plan h2, &__summary h2 { margin: 0 0 12px; font-size: 1.13rem; }
+    &__summary h3 { margin-top: 15px; font-size: .9rem; }
+    &__list, &__muscles { margin: 0; padding: 0; list-style: none; }
+    &__list li { min-height: 60px; display: grid; grid-template-columns: 55px minmax(0, 1fr); gap: 10px; align-items: center; padding-block: 6px; }
+    &__list li + li { border-top: 1px solid var(--line); }
+    &__list span { display: block; color: #536783; font-size: .84rem; }
+    &__image { width: 55px; height: 55px; border-radius: 7px; overflow: hidden; background: #edf2fa; }
+    &__exercise { font-weight: 720; color: #184ab4; }
+    &__metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    &__metrics dt { color: #536783; font-size: .82rem; }
+    &__metrics dd { margin: 1px 0; font-weight: 800; font-size: 1.3rem; }
+    &__muscles li { display: grid; grid-template-columns: minmax(58px, 1fr) minmax(50px, 1fr) 21px; gap: 7px; align-items: center; padding-block: 3px; font-size: .78rem; }
+    &__muscles meter { width: 100%; }
+    &__muscles b { text-align: right; }
+}
+.local-mail { overflow-wrap: anywhere; }
+.local-mail summary { cursor: pointer; font-weight: 700; }
+.local-mail p { margin-bottom: 5px; }
+@media (max-width: 680px) {
+    .exercise-detail, .exercise-charts, .routine-detail { grid-template-columns: 1fr; }
+    .exercise-detail__image { height: 165px; }
+}

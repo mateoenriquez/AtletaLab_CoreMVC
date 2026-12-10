@@ -7,9 +7,18 @@ use Cake\Controller\Controller;
 use Cake\Event\EventInterface;
 use Cake\Http\Exception\ForbiddenException;
 use Cake\Http\Response;
+use Cake\Http\Exception\NotFoundException;
+use Cake\Datasource\EntityInterface;
 
 class AppController extends Controller
 {
+    protected const AREA_ROLE = 'ADMIN';
+    protected EntityInterface $currentUser;
+
+    protected const ROLE_LANDING = [
+        'ADMIN' => 'Dashboard', 'TRAINER' => 'Trainer', 'ATHLETE' => 'Athlete',
+    ];
+
     public function initialize(): void
     {
         parent::initialize();
@@ -20,7 +29,8 @@ class AppController extends Controller
     public function beforeFilter(EventInterface $event): void
     {
         parent::beforeFilter($event);
-        if ($this->getName() === 'Users' && $this->request->getParam('action') === 'login') {
+        $action = $this->request->getParam('action');
+        if (($this->getName() === 'Users' && $action === 'login') || ($this->getName() === 'Account' && $action === 'recover')) {
             return;
         }
         $identity = $this->Authentication->getIdentity();
@@ -39,18 +49,43 @@ class AppController extends Controller
         }
         // Releer el rol en cada petición revoca inmediatamente los permisos retirados.
         $currentUser = $this->fetchTable('Users')->find()->contain(['Roles'])->where(['Users.id' => $identity->getIdentifier()])->first();
-        if (!$currentUser || $currentUser->role->code !== 'ADMIN') {
-            $this->Authentication->logout();
-            if ($this->request->accepts('application/json')) {
-                $event->setResult($this->json(['error' => 'Este panel requiere el rol Administrador.'], 403));
+        $role = $currentUser?->role?->code ?? '';
+        $shared = ($this->getName() === 'Users' && $action === 'logout') || ($this->getName() === 'Account' && $action === 'index');
+        $valid = isset(self::ROLE_LANDING[$role]) && $this->credentialsMatch($currentUser);
+        if (!$valid || (!$shared && $role !== static::AREA_ROLE)) {
+            if (!$valid) {
+                $this->Authentication->logout();
+                $event->setResult($this->request->accepts('application/json')
+                    ? $this->json(['error' => 'Tu sesión ha caducado. Inicia sesión de nuevo.'], 401)
+                    : $this->redirect(['controller' => 'Users', 'action' => 'login']));
                 $event->stopPropagation();
 
                 return;
             }
-            throw new ForbiddenException('Este panel requiere el rol Administrador.');
+            $message = 'Tu rol no tiene acceso a esta sección.';
+            if ($this->request->accepts('application/json')) {
+                $event->setResult($this->json(['error' => $message], 403));
+                $event->stopPropagation();
+
+                return;
+            }
+            throw new ForbiddenException($message);
         }
+        $this->currentUser = $currentUser;
         $this->set('currentUser', $currentUser);
 
+    }
+
+    protected function credentialsMatch(?EntityInterface $user): bool
+    {
+        $identity = $this->Authentication->getIdentity();
+
+        return $user !== null && $identity !== null && (int)$user->get('credentialVersion') === (int)$identity->get('credentialVersion');
+    }
+
+    protected function routeId(string $value): int
+    {
+        return $this->positiveId($value) ?? throw new NotFoundException('El registro no existe.');
     }
 
     protected function json(array $data, int $status = 200): Response

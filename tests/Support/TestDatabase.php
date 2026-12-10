@@ -18,7 +18,9 @@ final class TestDatabase
         }
         TableRegistry::getTableLocator()->clear();
         $connection->execute('PRAGMA foreign_keys = ON');
-        foreach (['workout_logs', 'routine_exercises', 'routines', 'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
+        foreach (['training_attention', 'training_approvals', 'training_evaluations', 'training_corrections', 'training_revisions', 'training_sessions',
+            'program_versions', 'program_drafts', 'program_templates', 'responsibility_events', 'trainer_responsibilities', 'workout_logs',
+            'routine_exercises', 'routines', 'account_email_codes', 'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
             $connection->execute('DROP TABLE IF EXISTS ' . $table);
         }
         foreach (explode(';', file_get_contents(TESTS . 'schema.sql')) as $statement) {

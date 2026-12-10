@@ -27,6 +27,8 @@ class ArchetypesTable extends AppTable
         $this->decimalRange($validator, 'maxFatigueThreshold', 0.0, 10000.0);
         $validator->greaterThan('maxFatigueThreshold', 0, 'El umbral de fatiga debe ser mayor que cero para evitar divisiones por cero.');
         $this->decimalRange($validator, 'rpeLimit', 5.0, 9.5, 1);
+        $this->integerRange($validator, 'plateauFailures', 2, 30);
+        $validator->requirePresence('plateauFailures', false)->allowEmptyString('plateauFailures');
 
         return $validator;
     }

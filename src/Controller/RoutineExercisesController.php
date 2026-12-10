@@ -4,11 +4,43 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Model\Table\ExercisesTable;
+use App\Service\PlanService;
+use App\Service\TrainingCalendar;
+use App\Service\TrainingStore;
 use Cake\Datasource\EntityInterface;
 use Cake\Http\Response;
+use Cake\ORM\Query\SelectQuery;
+use DomainException;
 
 class RoutineExercisesController extends AdminController
 {
+    protected const READ_ONLY = true;
+    protected const CAN_RETIRE = true;
+
+    public function delete(string $id): Response
+    {
+        $this->request->allowMethod(['post', 'delete']);
+        try {
+            (new PlanService(new TrainingStore()))->retireAssignment(
+                $this->routeId($id), (int)$this->currentUser->id,
+                $this->request->getData('reason') ?? 'Retiro administrativo de la asignación', TrainingCalendar::now(),
+            );
+            $this->Flash->success('Ejercicio retirado del plan. Sus registros se conservaron.');
+        } catch (DomainException $error) {
+            $this->Flash->error($error->getMessage());
+        }
+
+        return $this->redirect(['action' => 'view', $id]);
+    }
+
+    protected function filterIndex(SelectQuery $query): void
+    {
+        $routineId = $this->positiveId($this->request->getQuery('routineId'));
+        if ($routineId !== null) {
+            $query->where(['RoutineExercises.routineId' => $routineId]);
+        }
+    }
+
     protected function formOptions(EntityInterface $record): array
     {
         $exercise = $record->get('exerciseId') ? $this->fetchTable('Exercises')->find()->where(['id' => $record->get('exerciseId')])->first() : null;

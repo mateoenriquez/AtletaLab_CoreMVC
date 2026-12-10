@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Model\Table;
 
 use Cake\Datasource\EntityInterface;
+use Cake\Event\EventInterface;
 use Cake\I18n\Date;
 use Cake\ORM\RulesChecker;
 use Cake\Validation\Validator;
@@ -69,10 +70,24 @@ class UsersTable extends AppTable
             if ($role->code !== 'ATHLETE' && $this->AthleteRoutines->exists(['athleteId' => $entity->get('id')])) {
                 return false;
             }
+            $userId = $entity->get('id');
+            if ($role->code !== 'ATHLETE' && $this->getConnection()->execute('SELECT athleteId FROM trainer_responsibilities WHERE athleteId = ?', [$userId])->fetch('assoc')) {
+                return false;
+            }
+            if ($role->code !== 'TRAINER' && $this->getConnection()->execute('SELECT athleteId FROM trainer_responsibilities WHERE trainerId = ?', [$userId])->fetch('assoc')) {
+                return false;
+            }
 
             return $role->code === 'TRAINER' || !$this->TrainerRoutines->exists(['trainerId' => $entity->get('id')]);
         }, 'assignedRole', ['errorField' => 'roleId', 'message' => 'No se puede cambiar el rol: el usuario está asignado a rutinas con su rol actual.']);
 
         return $rules;
+    }
+
+    public function beforeSave(EventInterface $event, EntityInterface $entity): void
+    {
+        if (!$entity->isNew() && $entity->isDirty('password')) {
+            $entity->set('credentialVersion', (int)$entity->get('credentialVersion') + 1);
+        }
     }
 }

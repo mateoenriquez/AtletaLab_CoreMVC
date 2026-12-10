@@ -6,12 +6,15 @@ namespace App\Controller;
 use Cake\Database\Exception\QueryException;
 use Cake\Datasource\EntityInterface;
 use Cake\Http\Response;
+use Cake\Http\Exception\ForbiddenException;
 use Cake\Log\Log;
 use Cake\ORM\Query\SelectQuery;
 
 abstract class AdminController extends AppController
 {
     protected array $resource;
+    protected const READ_ONLY = false;
+    protected const CAN_RETIRE = false;
 
     public function initialize(): void
     {
@@ -20,6 +23,8 @@ abstract class AdminController extends AppController
         $this->resource = $resources[$this->getName()];
         $this->set('resource', $this->resource);
         $this->set('resourceController', $this->getName());
+        $this->set('canEdit', !static::READ_ONLY);
+        $this->set('canDelete', !static::READ_ONLY || static::CAN_RETIRE);
     }
 
     public function index(): void
@@ -27,6 +32,7 @@ abstract class AdminController extends AppController
         $this->request->allowMethod(['get']);
         $table = $this->fetchTable();
         $query = $table->find()->contain($this->resource['contain']);
+        $this->filterIndex($query);
         $rawSearch = $this->request->getQuery('q', '');
         $search = is_string($rawSearch) ? mb_substr(trim($rawSearch), 0, 100) : '';
         if ($search !== '' && $this->resource['search']) {
@@ -41,6 +47,10 @@ abstract class AdminController extends AppController
         $this->set(compact('records', 'search', 'sortable'));
     }
 
+    protected function filterIndex(SelectQuery $query): void
+    {
+    }
+
     public function view(string $id): void
     {
         $this->request->allowMethod(['get']);
@@ -51,6 +61,7 @@ abstract class AdminController extends AppController
     public function add(): ?Response
     {
         $this->request->allowMethod(['get', 'post']);
+        $this->assertWritable();
 
         return $this->form($this->fetchTable()->newEmptyEntity(), false);
     }
@@ -58,8 +69,16 @@ abstract class AdminController extends AppController
     public function edit(string $id): ?Response
     {
         $this->request->allowMethod(['get', 'post', 'put', 'patch']);
+        $this->assertWritable();
 
         return $this->form($this->fetchTable()->get($id, contain: $this->resource['contain']), true);
+    }
+
+    protected function assertWritable(): void
+    {
+        if (static::READ_ONLY) {
+            throw new ForbiddenException('Administración tiene acceso de consulta a este registro.');
+        }
     }
 
     protected function form(EntityInterface $record, bool $editing): ?Response
@@ -121,6 +140,7 @@ abstract class AdminController extends AppController
     public function delete(string $id): Response
     {
         $this->request->allowMethod(['post', 'delete']);
+        $this->assertWritable();
         $table = $this->fetchTable();
         $record = $table->get($id);
         if ($this->getName() === 'Users' && (string)$id === (string)$this->Authentication->getIdentity()->getIdentifier()) {

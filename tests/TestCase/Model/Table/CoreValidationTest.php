@@ -160,14 +160,14 @@ class CoreValidationTest extends TestCase
         $this->assertNotEmpty($entity->getError('athleteId'));
     }
 
-    public function testRestrictsReferencedCatalogDeletionAndCascadesRoutineDeletion(): void
+    public function testRestrictsPhysicalDeletesThatWouldLoseHistory(): void
     {
         $roles = TableRegistry::getTableLocator()->get('Roles');
         $this->assertFalse($roles->delete($roles->get(3)));
         $routines = TableRegistry::getTableLocator()->get('Routines');
-        $this->assertTrue($routines->delete($routines->get(1)));
-        $this->assertFalse(TableRegistry::getTableLocator()->get('RoutineExercises')->exists(['routineId' => 1]));
-        $this->assertFalse(TableRegistry::getTableLocator()->get('WorkoutLogs')->exists(['routineExerciseId IN' => [1, 2, 3]]));
+        $this->assertFalse($routines->delete($routines->get(1)));
+        $this->assertTrue(TableRegistry::getTableLocator()->get('RoutineExercises')->exists(['routineId' => 1]));
+        $this->assertTrue(TableRegistry::getTableLocator()->get('WorkoutLogs')->exists(['routineExerciseId IN' => [1, 2, 3]]));
         $this->assertTrue(TableRegistry::getTableLocator()->get('WorkoutLogs')->exists(['routineExerciseId' => 4]));
     }
 
