@@ -1,28 +1,58 @@
+# Dependencias y artefactos de compilación
 /vendor/
+/node_modules/
+/dist/
+
+# Archivos de ejecución y pruebas
 /tmp/*
 !/tmp/.gitkeep
 /logs/*
 !/logs/.gitkeep
-/config/app_local.php
-/config/app_local.php.*
-/auth.json
-/config/.env
-.env
-.env.*
-!.env.example
-!config/.env.example
-.envrc
-.htpasswd
-*.pem
-*.key
-*.p12
-*.pfx
-/.scaffold/
+*.log
+*.log.*
 /coverage/
 /.phpunit.cache/
 /phpunit.xml
 .phpunit.result.cache
-*.log
+
+# Configuración privada y credenciales locales
+/config/app_local.*
+!/config/app_local.example.php
+auth.json
+/.npmrc
+/.my.cnf
+/.mylogin.cnf
+/.ssh/
+/secrets/
+.env
+.env.*
+!.env.example
+.envrc
+.htpasswd
+id_rsa
+id_dsa
+id_ecdsa
+id_ed25519
+*.pem
+*.key
+*.p12
+*.pfx
+*.ppk
+
+# Bases de datos y respaldos locales
+/backups/
+/dumps/
+*.sql
+!/config/schema/atletalab.sql
+!/tests/schema.sql
+*.sql.gz
+*.sql.bz2
+*.sql.xz
+*.sql.zst
+*.sql.zip
+*.sql.7z
+*.dump
+*.dump.*
 *.sqlite
 *.sqlite-*
 *.sqlite3
@@ -30,6 +60,10 @@
 *.db
 *.db-*
 *.bak
+
+# Archivos temporales del editor y del sistema
+*.tmp
+*.orig
 *.swp
 *.swo
 *~
@@ -45,15 +79,9 @@ nbproject/
 .project
 .settings/
 .buildpath
-/dist/
-/node_modules/
 
-# Volcados locales y artefactos generados para la entrega
-/backups/
-/dumps/
-/*.sql
-*.sql.gz
-*.sql.zip
+# Artefactos locales de la entrega
+/.scaffold/
 /docs/CODIGO_COMPLETO.md
 /docs/ESTRUCTURA.md
 /docs/VERIFICACION.md
