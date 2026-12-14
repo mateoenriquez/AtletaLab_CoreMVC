@@ -14,6 +14,7 @@ use App\Service\TrainingStore;
 use App\Test\Support\TestDatabase;
 use Cake\Http\Exception\NotFoundException;
 use DateTimeImmutable;
+use DomainException;
 use PHPUnit\Framework\TestCase;
 
 final class CoreWorkflowTest extends TestCase
@@ -37,6 +38,24 @@ final class CoreWorkflowTest extends TestCase
         self::assertEqualsWithDelta(93.333333, $metric['per'], 0.0001);
         self::assertSame(42.0, $metric['fatigue']);
         self::assertSame(4, $metric['sets']);
+    }
+
+    public function testAZeroRepSetContributesToPerAsAMissWithoutAddingFatigue(): void
+    {
+        $entry = ['rpe' => 8.0, 'sets' => [
+            ['reps' => 10, 'weight' => 3000, 'warmup' => false],
+            ['reps' => 0, 'weight' => 3000, 'warmup' => false],
+            ['reps' => 10, 'weight' => 3200, 'warmup' => false],
+        ]];
+        $metric = (new TrainingEngine())->metrics($entry, ['sets' => 2, 'reps' => 10, 'weight' => 3000, 'coefficient' => 1.5]);
+
+        self::assertTrue($metric['comparable']);
+        self::assertEquals(50, $metric['per']);
+        self::assertSame(2, $metric['sets']);
+        self::assertSame(1, $metric['comparableSets']);
+        self::assertSame(10, $metric['comparableReps']);
+        self::assertSame(24.0, $metric['fatigue']);
+        self::assertEquals(620, $metric['tonnage']);
     }
 
     public function testEvaluationApprovalAndClosedWeekCorrectionPreserveVersions(): void
@@ -97,6 +116,38 @@ final class CoreWorkflowTest extends TestCase
         self::assertNull($recommender->ranked(4, 1, 1, true)[0]['ieh']);
     }
 
+    public function testCorrectionRecalculatesCrossRoutineFatigueOnlyInItsWeek(): void
+    {
+        $week = $this->date('2026-11-02 00:00:00');
+        $routine = $this->publish($week->setTime(6, 0));
+        $other = $this->publish($week->setTime(6, 0), ['title' => 'Rutina paralela']);
+        $assignment = array_key_first($this->store->latestPlan($routine)['snapshot']['items']);
+        $otherAssignment = array_key_first($this->store->latestPlan($other)['snapshot']['items']);
+        $sessions = new SessionService($this->store);
+        $firstAt = $week->modify('+1 day');
+        $secondAt = $firstAt->modify('+7 days');
+        $sessions->capture(4, $routine, $this->capture($firstAt, $assignment, [10, 10, 10]), $firstAt);
+        $sessions->capture(4, $other, $this->capture($firstAt, $otherAssignment, [10, 10, 10]), $firstAt);
+        $sessions->capture(4, $routine, $this->capture($secondAt, $assignment, [10, 10, 10]), $secondAt);
+        $now = $week->modify('+14 days');
+        $service = new EvaluationService($this->store);
+        $first = $service->evaluate($routine, 2, $week, $now);
+        $second = $service->evaluate($routine, 2, $week->modify('+7 days'), $now);
+        self::assertSame(1, $first['result']['load']['other']['sessions']);
+        self::assertSame(0, $second['result']['load']['other']['sessions']);
+
+        $session = $this->store->sessions(4, routineId: $other)[0];
+        $void = ['key' => bin2hex(random_bytes(16)), 'kind' => 'void', 'reason' => 'Anular registro duplicado.',
+            'revisionId' => (int)$session['revisionId']];
+        self::assertSame('pending', $sessions->correct(4, (int)$session['id'], $void, $now));
+        $request = $this->store->one('SELECT id FROM training_corrections WHERE requestKey = ?', [$void['key']]);
+        self::assertSame('applied', $sessions->review((int)$request['id'], 2, true, $now));
+        $reviewed = $this->store->latestEvaluation($routine, $week->format('Y-m-d'));
+        self::assertNotEquals($first['id'], $reviewed['id']);
+        self::assertSame(0, $reviewed['result']['load']['other']['sessions']);
+        self::assertSame($second['id'], $this->store->latestEvaluation($routine, $week->modify('+7 days')->format('Y-m-d'))['id']);
+    }
+
     public function testFatigueRequiresPriorImprovementAndReturnRequiresApproval(): void
     {
         $origin = $this->date('2026-11-02 00:00:00');
@@ -122,8 +173,133 @@ final class CoreWorkflowTest extends TestCase
         $return = $service->evaluate($routineId, 2, $start, $end);
         self::assertSame('return', $return['result']['mode']);
         self::assertSame(3000, $return['result']['adjustments'][$assignment]['proposed']);
+        try {
+            $service->approve((int)$return['id'], 2, [$assignment => '31.00'], 'Intento de sustituir el peso previo', $end);
+            self::fail('El retorno debe conservar el peso previo a la descarga.');
+        } catch (DomainException $error) {
+            self::assertStringContainsString('pesos previos', $error->getMessage());
+        }
+        self::assertSame('En Descarga', $this->store->routine($routineId)['status']);
         $service->approve((int)$return['id'], 2, [$assignment => '30.00'], 'Retorno validado', $end);
         self::assertSame('Activa', $this->store->routine($routineId)['status']);
+    }
+
+    public function testFatigueDoesNotSkipTheLatestIncomparableAttemptInAPriorWeek(): void
+    {
+        $start = $this->date('2026-11-02 06:00:00');
+        $routineId = $this->publish($start);
+        $assignment = array_key_first($this->store->latestPlan($routineId)['snapshot']['items']);
+        $sessions = new SessionService($this->store);
+        foreach ([[0, 8, '30.00', '7.0'], [7, 9, '30.00', '7.0'], [8, 10, '32.00', '7.0'],
+            [14, 10, '30.00', '9.5'], [15, 10, '30.00', '9.5'], [16, 10, '30.00', '9.5'], [17, 10, '30.00', '9.5']] as [$day, $reps, $weight, $rpe]) {
+            $at = $start->modify("+{$day} days")->setTime(12, 0);
+            $post = $this->capture($at, $assignment, array_fill(0, 3, $reps), $weight);
+            $post['entries'][$assignment]['rpe'] = $rpe;
+            $sessions->capture(4, $routineId, $post, $at);
+        }
+
+        $week = TrainingCalendar::week($start)->modify('+14 days');
+        $result = (new EvaluationService($this->store))->evaluate($routineId, 2, $week, $week->modify('+7 days'))['result'];
+        self::assertTrue($result['alert']);
+        self::assertNull($result['mode']);
+        self::assertSame([], $result['adjustments']);
+    }
+
+    public function testRoundedAndSaturatedIncreasesRequireManualReview(): void
+    {
+        $start = $this->date('2026-11-02 06:00:00');
+        $routineId = $this->publish($start, ['items' => [
+            ['exerciseId' => 1, 'sets' => 3, 'reps' => 10, 'weight' => '0.01'],
+            ['exerciseId' => 2, 'sets' => 3, 'reps' => 10, 'weight' => '9999.99'],
+        ]]);
+        [$first, $second] = array_keys($this->store->latestPlan($routineId)['snapshot']['items']);
+        $sessions = new SessionService($this->store);
+        foreach ([1, 3] as $day) {
+            $at = $start->modify("+{$day} days")->setTime(12, 0);
+            $post = $this->capture($at, $first, [10, 10, 10], '0.01');
+            $post['entries'] += $this->capture($at, $second, [10, 10, 10], '9999.99')['entries'];
+            $sessions->capture(4, $routineId, $post, $at);
+        }
+
+        $week = TrainingCalendar::week($start);
+        $result = (new EvaluationService($this->store))->evaluate($routineId, 2, $week, $week->modify('+7 days'))['result'];
+        self::assertTrue($result['success']);
+        self::assertSame(['manual', 'manual'], array_column($result['items'], 'trend'));
+        self::assertSame([], $result['adjustments']);
+    }
+
+    public function testClosureSelectsTheLastFullyCoveredNormalWeekAndUpdatesAfterCorrections(): void
+    {
+        $start = $this->date('2026-11-02 06:00:00');
+        $routineId = $this->publish($start, ['items' => [
+            ['exerciseId' => 1, 'sets' => 3, 'reps' => 10, 'weight' => '30.00'],
+            ['exerciseId' => 2, 'sets' => 3, 'reps' => 10, 'weight' => '30.00'],
+        ]]);
+        [$first, $second] = array_keys($this->store->latestPlan($routineId)['snapshot']['items']);
+        $sessions = new SessionService($this->store);
+        $at = $start->modify('+1 day');
+        $post = $this->capture($at, $first, [10, 10, 10]);
+        $post['entries'] += $this->capture($at, $second, [10, 10, 10])['entries'];
+        $sessions->capture(4, $routineId, $post, $at);
+        $partialAt = $at->modify('+7 days');
+        $sessions->capture(4, $routineId, $this->capture($partialAt, $first, [10, 10, 10]), $partialAt);
+
+        $service = new EvaluationService($this->store);
+        $closedAt = $start->modify('+14 days');
+        $week = TrainingCalendar::week($partialAt);
+        $partial = $service->evaluate($routineId, 2, $week, $closedAt);
+        self::assertSame(1, $partial['result']['covered']);
+        $service->close($routineId, 2, 'completed', $closedAt);
+        $firstWeek = $this->store->latestEvaluation($routineId, '2026-11-02');
+        self::assertEquals($firstWeek['id'], $this->store->routine($routineId)['finalEvaluationId']);
+
+        $late = $this->capture($partialAt, $second, [9, 9, 9]) + ['reason' => 'Completar el registro de esta semana.'];
+        self::assertSame('pending', $sessions->capture(4, $routineId, $late, $closedAt));
+        $request = $this->store->one('SELECT id FROM training_corrections WHERE requestKey = ?', [$late['key']]);
+        self::assertSame('applied', $sessions->review((int)$request['id'], 2, true, $closedAt));
+        $full = $this->store->latestEvaluation($routineId, '2026-11-09');
+        self::assertSame(2, $full['result']['covered']);
+        self::assertEquals(95, $this->store->routine($routineId)['effectivenessScore']);
+        self::assertEquals($full['id'], $this->store->routine($routineId)['finalEvaluationId']);
+
+        $lateSessionId = (int)$this->store->one('SELECT sessionId FROM training_corrections WHERE id = ?', [(int)$request['id']])['sessionId'];
+        $void = ['key' => bin2hex(random_bytes(16)), 'kind' => 'void', 'reason' => 'Anular el registro tardío.',
+            'revisionId' => (int)$sessions->get(4, $lateSessionId)['revisionId']];
+        self::assertSame('pending', $sessions->correct(4, $lateSessionId, $void, $closedAt));
+        $request = $this->store->one('SELECT id FROM training_corrections WHERE requestKey = ?', [$void['key']]);
+        self::assertSame('applied', $sessions->review((int)$request['id'], 2, true, $closedAt));
+        self::assertEquals($firstWeek['id'], $this->store->routine($routineId)['finalEvaluationId']);
+        self::assertCount(3, $this->store->all('SELECT id FROM training_evaluations WHERE routineId = ? AND weekStart = ?', [$routineId, '2026-11-09']));
+    }
+
+    public function testAnEvaluationEndingInNormalPhasePreservesEarlierDeloadEvidence(): void
+    {
+        $start = $this->date('2026-11-02 06:00:00');
+        $routineId = $this->publish($start);
+        $original = $this->store->latestPlan($routineId);
+        $assignment = array_key_first($original['snapshot']['items']);
+        $sessions = new SessionService($this->store);
+        $normalAt = $start->modify('+1 day');
+        $sessions->capture(4, $routineId, $this->capture($normalAt, $assignment, [9, 9, 9]), $normalAt);
+
+        $deloadAt = $start->modify('+9 days');
+        $snapshot = (new TrainingEngine())->adjustedPlan($original['snapshot'], 'deload', [$assignment => 2400], $deloadAt);
+        $deloadUtc = TrainingCalendar::utc($deloadAt);
+        $deloadVersion = $this->store->publish($routineId, 2, $snapshot, 'Descarga registrada.', $deloadUtc, $deloadUtc);
+        $evaluation = new EvaluationService($this->store);
+        $returnedAt = $deloadAt->modify('+7 days');
+        $evaluation->returnPlan($routineId, 2, $deloadVersion, 'Retorno a la carga anterior.', $returnedAt);
+        $mixedAt = $returnedAt->modify('+1 day');
+        $sessions->capture(4, $routineId, $this->capture($mixedAt, $assignment, [10, 10, 10]), $mixedAt);
+
+        $closedAt = $start->modify('+21 days');
+        $mixed = $evaluation->evaluate($routineId, 2, TrainingCalendar::week($mixedAt), $closedAt);
+        self::assertSame('normal', $mixed['result']['phase']);
+        self::assertTrue($mixed['result']['includesDeload']);
+        self::assertEquals(100, $mixed['result']['per']);
+        $evaluation->close($routineId, 2, 'completed', $closedAt);
+        self::assertEquals(90, $this->store->routine($routineId)['effectivenessScore']);
+        self::assertNotEquals($mixed['id'], $this->store->routine($routineId)['finalEvaluationId']);
     }
 
     public function testReassignmentRevokesOldTrainerScope(): void
@@ -227,9 +403,9 @@ final class CoreWorkflowTest extends TestCase
 
     private function publish(DateTimeImmutable $at, array $extra = []): int
     {
-        return (new PlanService($this->store))->publish(4, 2, null, [
+        return (new PlanService($this->store))->publish(4, 2, null, $extra + [
             'title' => 'Press técnico', 'objectiveId' => 2, 'items' => [['exerciseId' => 1, 'weight' => '30.00', 'reps' => 10, 'sets' => 3]],
-        ] + $extra, $at);
+        ], $at);
     }
 
     private function date(string $date): DateTimeImmutable
@@ -237,12 +413,12 @@ final class CoreWorkflowTest extends TestCase
         return new DateTimeImmutable($date, TrainingCalendar::local());
     }
 
-    private function capture(DateTimeImmutable $at, int $assignment, array $reps): array
+    private function capture(DateTimeImmutable $at, int $assignment, array $reps, string $weight = '30.00'): array
     {
         return [
             'key' => bin2hex(random_bytes(16)), 'trainedAt' => $at->format('Y-m-d\TH:i:s'),
             'entries' => [$assignment => [
-                'record' => '1', 'rpe' => '7.0', 'sets' => array_map(static fn(int $value): array => ['weight' => '30.00', 'reps' => $value], $reps),
+                'record' => '1', 'rpe' => '7.0', 'sets' => array_map(static fn(int $value): array => ['weight' => $weight, 'reps' => $value], $reps),
             ]],
         ];
     }

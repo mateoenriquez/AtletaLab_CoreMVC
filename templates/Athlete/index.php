@@ -1,8 +1,13 @@
 <?php $this->assign('title', 'Entrenar'); ?>
 <header class="workspace-heading workspace-heading--athlete"><div><h1>Entrenar</h1><p>Hola, <?= h($currentUser->firstName) ?>. Registra las series que completes.</p></div></header>
 <?php if ($routines === []): ?>
-    <p class="workspace-note">Todavía no tienes una rutina activa. Tu entrenador publica el plan cuando está listo.</p>
-    <?= $this->Html->link('Consultar mi historial', ['action' => 'history'], ['class' => 'workspace-button']) ?>
+    <p class="workspace-note">Todavía no tienes una rutina activa.</p>
+    <?php if ($currentUser->archetypeId !== null): ?>
+        <?= $this->Html->link('Crear rutina personal', ['action' => 'addRoutine'], ['class' => 'workspace-button workspace-button--primary']) ?>
+    <?php else: ?>
+        <p class="workspace-note">Administración debe asignarte un arquetipo para que puedas publicar una rutina.</p>
+    <?php endif; ?>
+    <?= $this->Html->link('Consultar mi historial', ['action' => 'history'], ['class' => 'workspace-link']) ?>
 <?php else: ?>
     <div class="workout-home" aria-label="Rutinas activas">
         <?php foreach ($routines as $routine): ?>

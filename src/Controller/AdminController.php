@@ -54,7 +54,7 @@ abstract class AdminController extends AppController
     public function view(string $id): void
     {
         $this->request->allowMethod(['get']);
-        $record = $this->fetchTable()->get($id, contain: $this->resource['contain']);
+        $record = $this->fetchTable()->get($this->routeId($id), contain: $this->resource['contain']);
         $this->set(compact('record'));
     }
 
@@ -71,7 +71,7 @@ abstract class AdminController extends AppController
         $this->request->allowMethod(['get', 'post', 'put', 'patch']);
         $this->assertWritable();
 
-        return $this->form($this->fetchTable()->get($id, contain: $this->resource['contain']), true);
+        return $this->form($this->fetchTable()->get($this->routeId($id), contain: $this->resource['contain']), true);
     }
 
     protected function assertWritable(): void
@@ -104,7 +104,7 @@ abstract class AdminController extends AppController
                     return $this->redirect(['action' => 'view', $record->get('id')]);
                 }
             } catch (QueryException $exception) {
-                Log::error('Conflicto al guardar ' . $this->getName() . ': ' . $exception->getMessage());
+                Log::error('Conflicto al guardar ' . $this->getName() . ' (' . $exception::class . ').');
                 $record->setError('_form', ['database' => 'No se pudo guardar. Comprueba valores únicos y registros relacionados; otro administrador pudo modificarlos.']);
             }
             $this->Flash->error('No se pudo guardar. Revisa los errores de validación.');
@@ -142,8 +142,8 @@ abstract class AdminController extends AppController
         $this->request->allowMethod(['post', 'delete']);
         $this->assertWritable();
         $table = $this->fetchTable();
-        $record = $table->get($id);
-        if ($this->getName() === 'Users' && (string)$id === (string)$this->Authentication->getIdentity()->getIdentifier()) {
+        $record = $table->get($this->routeId($id));
+        if ($this->getName() === 'Users' && (int)$record->get('id') === (int)$this->currentUser->get('id')) {
             $this->Flash->error('No puedes eliminar tu propia cuenta mientras usas el panel.');
 
             return $this->redirect(['action' => 'view', $id]);
@@ -155,7 +155,7 @@ abstract class AdminController extends AppController
                 $this->Flash->error('No se puede eliminar: existen registros relacionados.');
             }
         } catch (QueryException $exception) {
-            Log::error('Conflicto al eliminar ' . $this->getName() . ': ' . $exception->getMessage());
+            Log::error('Conflicto al eliminar ' . $this->getName() . ' (' . $exception::class . ').');
             $this->Flash->error('No se puede eliminar: existen registros relacionados o una modificación simultánea.');
         }
 

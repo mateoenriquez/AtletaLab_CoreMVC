@@ -1,5 +1,5 @@
 <?php $this->assign('title', $athlete['firstName'] . ' ' . $athlete['lastName']); ?>
-<div class="workspace-breadcrumb"><?= $this->Html->link('Mis atletas', ['action' => 'index']) ?></div>
+<div class="workspace-breadcrumb"><?= $this->Html->link('Mis atletas', ['action' => 'index', '#' => 'mis-atletas']) ?></div>
 <header class="workspace-heading">
     <div><h1><?= h($athlete['firstName'] . ' ' . $athlete['lastName']) ?></h1><p><?= h($athlete['archetype'] ?? 'Arquetipo pendiente') ?></p></div>
     <?php if ($athlete['archetypeId'] !== null): ?>

@@ -50,7 +50,8 @@ class AppController extends Controller
         // Releer el rol en cada petición revoca inmediatamente los permisos retirados.
         $currentUser = $this->fetchTable('Users')->find()->contain(['Roles'])->where(['Users.id' => $identity->getIdentifier()])->first();
         $role = $currentUser?->role?->code ?? '';
-        $shared = ($this->getName() === 'Users' && $action === 'logout') || ($this->getName() === 'Account' && $action === 'index');
+        $shared = ($this->getName() === 'Users' && $action === 'logout')
+            || ($this->getName() === 'Account' && in_array($action, ['index', 'photo'], true));
         $valid = isset(self::ROLE_LANDING[$role]) && $this->credentialsMatch($currentUser);
         if (!$valid || (!$shared && $role !== static::AREA_ROLE)) {
             if (!$valid) {

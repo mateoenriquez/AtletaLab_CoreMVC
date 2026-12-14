@@ -31,42 +31,42 @@ final class WeeklyDemo
             if ($starter && !$includeStarters) {
                 continue;
             }
-            $person = $this->store->one(
-                'SELECT u.id, u.isDemo, u.archetypeId, tr.trainerId, rt.code AS trainerRole FROM users u JOIN roles r ON r.id = u.roleId '
-                . 'LEFT JOIN trainer_responsibilities tr ON tr.athleteId = u.id LEFT JOIN users t ON t.id = tr.trainerId '
-                . 'LEFT JOIN roles rt ON rt.id = t.roleId WHERE u.email = ? AND r.code = ?', [$email, 'ATHLETE'],
-            );
-            if (!$person || !$person['archetypeId'] || (!$starter && !(bool)$person['isDemo'])) {
+            $athleteId = $this->account($email, 'ATHLETE', true);
+            if (!$athleteId) {
                 continue;
             }
-            $athleteId = (int)$person['id'];
-            if ($starter && $person['trainerId'] === null) {
-                $coach = $this->account(self::STARTER_COACHES[$key], 'TRAINER');
-                $admin = $this->account('admin@atletalab.test', 'ADMIN');
-                if ($coach && $admin) {
-                    $this->store->assignTrainer($athleteId, $coach, $admin, 'Responsable para el ejemplo semanal.', $now);
-                    $person['trainerId'] = $coach;
-                    $person['trainerRole'] = 'TRAINER';
-                }
-            }
-            if ($person['trainerRole'] !== 'TRAINER') {
-                continue;
-            }
-            $trainerId = (int)$person['trainerId'];
             $code = 'SEM-' . $key;
             $createdId = $this->store->forAthlete($athleteId, function () use (
-                $athleteId, $trainerId, $code, $title, $starter, $fixture, $type, $catalog, $factor, $objectives, $objective, $start, $now, $scenario,
+                $athleteId, $key, $code, $title, $starter, $fixture, $type, $catalog, $factor, $objectives, $objective, $start, $now, $scenario,
             ): ?int {
-                $existing = $this->store->one('SELECT athleteId FROM routines WHERE code = ?', [$code]);
+                $person = $this->store->one(
+                    'SELECT u.archetypeId, tr.trainerId, rt.code AS trainerRole FROM users u JOIN roles r ON r.id = u.roleId '
+                    . 'LEFT JOIN trainer_responsibilities tr ON tr.athleteId = u.id LEFT JOIN users t ON t.id = tr.trainerId '
+                    . 'LEFT JOIN roles rt ON rt.id = t.roleId WHERE u.id = ? AND r.code = ? AND u.isDemo = 1',
+                    [$athleteId, 'ATHLETE'],
+                );
+                if (!$person || !$person['archetypeId']) {
+                    return null;
+                }
+                $existing = $this->store->one('SELECT athleteId, isDemo FROM routines WHERE code = ?', [$code]);
                 if ($existing) {
-                    if ((int)$existing['athleteId'] !== $athleteId) {
-                        throw new RuntimeException("El código {$code} pertenece a otro atleta.");
+                    if ((int)$existing['athleteId'] !== $athleteId || !(bool)$existing['isDemo']) {
+                        throw new RuntimeException("El código {$code} está ocupado por otra rutina.");
                     }
 
                     return null;
                 }
-                if ($starter) {
-                    $this->store->db->update('users', ['isDemo' => 1], ['id' => $athleteId]);
+                $trainerId = (int)$person['trainerId'];
+                if ($starter && $person['trainerId'] === null) {
+                    $coach = $this->account(self::STARTER_COACHES[$key], 'TRAINER', true);
+                    $admin = $this->account('admin@atletalab.test', 'ADMIN');
+                    if (!$coach || !$admin) {
+                        return null;
+                    }
+                    $this->store->assignTrainer($athleteId, $coach, $admin, 'Responsable para el ejemplo semanal.', $now);
+                    $trainerId = $coach;
+                } elseif ($person['trainerRole'] !== 'TRAINER') {
+                    return null;
                 }
                 [$labels, $items] = $this->plan($fixture['plans'][$type], $catalog, $factor);
                 $plans = new PlanService($this->store);
@@ -77,7 +77,7 @@ final class WeeklyDemo
                 $this->store->db->update('routines', ['code' => $code, 'updatedAt' => TrainingCalendar::utc($now)], ['id' => $id]);
                 $this->record($athleteId, $id, $trainerId, $labels, $start, $now, $scenario);
                 foreach ($this->store->routines($athleteId, true) as $old) {
-                    $initial = $starter && in_array($old['code'], self::STARTER_ROUTINES, true)
+                    $initial = $starter && (bool)$old['isDemo'] && in_array($old['code'], self::STARTER_ROUTINES, true)
                         && !$this->store->latestPlan((int)$old['id']);
                     $sample = !$starter && (bool)$old['isDemo'] && in_array($old['title'], self::OLD_DEMO_PLANS, true);
                     if ($initial || $sample) {
@@ -95,9 +95,12 @@ final class WeeklyDemo
         return $created;
     }
 
-    private function account(string $email, string $role): int
+    private function account(string $email, string $role, bool $demo = false): int
     {
-        return (int)($this->store->one('SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId WHERE u.email = ? AND r.code = ?', [$email, $role])['id'] ?? 0);
+        return (int)($this->store->one(
+            'SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId WHERE u.email = ? AND r.code = ? AND u.isDemo = ?',
+            [$email, $role, (int)$demo],
+        )['id'] ?? 0);
     }
 
     private function plan(array $definition, array $catalog, float $factor): array

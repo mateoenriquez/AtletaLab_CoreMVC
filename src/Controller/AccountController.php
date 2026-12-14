@@ -5,6 +5,8 @@ namespace App\Controller;
 
 use App\Service\AccountCodes;
 use App\Service\AccountMail;
+use App\Service\AccountPhotos;
+use App\Service\ProfilePhoto;
 use App\Service\TrainingStore;
 use Cake\Http\Response;
 use Cake\Log\Log;
@@ -31,13 +33,12 @@ final class AccountController extends AppController
                 $store = new TrainingStore();
                 $codes = new AccountCodes($store);
                 $intent = $this->request->getData('intent');
-                if ($intent === 'avatar') {
-                    $avatar = $this->request->getData('avatarInitial');
-                    if (!is_string($avatar) || (trim($avatar) !== '' && !preg_match('/^\p{L}{1,2}$/uD', trim($avatar)))) {
-                        throw new DomainException('Usa una o dos letras para el avatar.');
-                    }
-                    $store->db->update('users', ['avatarInitial' => trim($avatar) === '' ? null : mb_strtoupper(trim($avatar))], ['id' => $userId]);
-                    $this->Flash->success('Avatar actualizado.');
+                if ($intent === 'uploadPhoto' || $intent === 'removePhoto') {
+                    $png = $intent === 'uploadPhoto'
+                        ? ProfilePhoto::normalize($this->request->getUploadedFile('profilePhoto'))
+                        : null;
+                    (new AccountPhotos($store->db))->replace($userId, $png);
+                    $this->Flash->success($png === null ? 'Foto eliminada. Ahora se muestra la inicial de tu nombre.' : 'Foto de perfil actualizada.');
                 } elseif ($intent === 'username') {
                     $this->changeUsername($store, $userId);
                     $this->Flash->success('Nombre de usuario actualizado.');
@@ -51,7 +52,7 @@ final class AccountController extends AppController
                 } elseif ($intent === 'confirm' && $mailMode !== 'disabled') {
                     $password = $this->password();
                     if (($pending['userId'] ?? null) !== $userId || ($pending['email'] ?? null) !== $email
-                        || !$codes->apply($userId, $email, 'change', $pending['selector'], $this->code(), ['password' => $password])) {
+                        || !$codes->changePassword($userId, $email, 'change', $pending['selector'], $this->code(), $password)) {
                         throw new DomainException('El código es incorrecto, venció o ya se usó. Puedes pedir otro.');
                     }
                     $session->delete('Account.change');
@@ -71,9 +72,24 @@ final class AccountController extends AppController
             }
         }
         $this->set('sent', ($pending['userId'] ?? null) === $userId && ($pending['email'] ?? null) === $email);
-        $this->set(compact('mailMode'));
+        $this->set(['mailMode' => $mailMode, 'photoFormats' => ProfilePhoto::supportedFormats()]);
 
         return null;
+    }
+
+    public function photo(): Response
+    {
+        $this->request->allowMethod(['get']);
+        $png = $this->currentUser->get('avatarPhotoVersion') === null
+            ? null
+            : (new AccountPhotos((new TrainingStore())->db))->read((int)$this->currentUser->id);
+        if ($png === null) {
+            return $this->response->withStatus(404);
+        }
+
+        return $this->response->withType('png')
+            ->withHeader('Cross-Origin-Resource-Policy', 'same-origin')
+            ->withStringBody($png);
     }
 
     public function recover(): ?Response
@@ -83,27 +99,28 @@ final class AccountController extends AppController
         $session = $this->request->getSession();
         $mailMode = AccountMail::mode();
         if ($this->request->is('post')) {
-            $store = new TrainingStore();
-            $codes = new AccountCodes($store);
             $intent = $this->request->getData('intent');
             if ($intent === 'request' && $mailMode !== 'disabled') {
                 $input = $this->request->getData('email');
                 if (!is_string($input) || strlen($input) > 200 || !filter_var(trim($input), FILTER_VALIDATE_EMAIL)) {
                     $this->failed('Introduce un correo electrónico válido.');
                 } else {
-                    $email = strtolower(trim($input));
-                    $user = $store->one('SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId WHERE u.email = ? AND r.code IN (?, ?, ?)', [$email, ...array_keys(self::ROLE_LANDING)]);
+                    $email = mb_strtolower(trim($input));
                     $previous = (array)$session->read('Account.reset');
+                    $user = null;
                     $selector = null;
                     try {
+                        $store = new TrainingStore();
+                        $user = $store->one('SELECT u.id, u.email FROM users u JOIN roles r ON r.id = u.roleId WHERE u.email = ? AND r.code IN (?, ?, ?)', [$email, ...array_keys(self::ROLE_LANDING)]);
                         if ($user) {
-                            $selector = $codes->issue((int)$user['id'], $email, 'reset');
+                            $selector = (new AccountCodes($store))->issue((int)$user['id'], $user['email'], 'reset');
                         }
                     } catch (Throwable $error) {
                         Log::warning('No se pudo entregar un código de recuperación (' . $error::class . ').');
                     }
                     if ($selector !== null || ($previous['email'] ?? null) !== $email) {
-                        $session->write('Account.reset', ['userId' => (int)($user['id'] ?? 0), 'email' => $email, 'selector' => $selector ?? '']);
+                        $session->write('Account.reset', ['userId' => (int)($user['id'] ?? 0), 'email' => $email,
+                            'deliveryEmail' => $user['email'] ?? $email, 'selector' => $selector ?? '']);
                     }
                     $this->Flash->success('Si el correo está registrado, tendrás un código de recuperación.');
 
@@ -114,7 +131,10 @@ final class AccountController extends AppController
                     $pending = (array)$session->read('Account.reset');
                     $password = $this->password();
                     $code = $this->code();
-                    if (empty($pending['userId']) || !$codes->apply($pending['userId'], $pending['email'], 'reset', $pending['selector'], $code, ['password' => $password])) {
+                    $codes = new AccountCodes(new TrainingStore());
+                    if (empty($pending['userId']) || !$codes->changePassword(
+                        $pending['userId'], $pending['deliveryEmail'] ?? $pending['email'], 'reset', $pending['selector'], $code, $password,
+                    )) {
                         throw new DomainException('El código es incorrecto, venció o ya se usó. Puedes pedir otro.');
                     }
                     $session->delete('Account.reset');
@@ -123,6 +143,9 @@ final class AccountController extends AppController
                     return $this->signInAgain();
                 } catch (DomainException $error) {
                     $this->failed($error->getMessage());
+                } catch (Throwable $error) {
+                    Log::warning('No se pudo completar la recuperación de cuenta (' . $error::class . ').');
+                    $this->failed('No pudimos completar el cambio. Intenta de nuevo en unos minutos.');
                 }
             }
         }
@@ -158,7 +181,7 @@ final class AccountController extends AppController
             throw new DomainException('Las contraseñas deben coincidir.');
         }
 
-        return password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]);
+        return $password;
     }
 
     private function code(): string

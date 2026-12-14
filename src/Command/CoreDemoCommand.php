@@ -31,14 +31,16 @@ final class CoreDemoCommand extends Command
 
             return self::CODE_ERROR;
         }
-        $now = TrainingCalendar::now();
-        if ((new TrainingDemo($store))->seed($now)) {
-            $io->success('Datos de demostración creados. Usa el panel ADMIN para fijar contraseñas de las cuentas ficticias que usarás.');
-        } else {
-            $io->out('La base ya contiene los datos de demostración.');
-        }
-        $weekly = (new WeeklyDemo($store))->seed($now, (bool)$args->getOption('starter-athletes'));
-        $io->out('Planes semanales añadidos: ' . count($weekly) . '.');
+        $store->withMaintenanceLock(function () use ($args, $io, $store): void {
+            $now = TrainingCalendar::now();
+            if ((new TrainingDemo($store))->seed($now)) {
+                $io->success('Datos de demostración creados. Usa el panel ADMIN para fijar contraseñas de las cuentas ficticias que usarás.');
+            } else {
+                $io->out('La base ya contiene los datos de demostración.');
+            }
+            $weekly = (new WeeklyDemo($store))->seed($now, (bool)$args->getOption('starter-athletes'));
+            $io->out('Planes semanales añadidos: ' . count($weekly) . '.');
+        });
 
         return self::CODE_SUCCESS;
     }

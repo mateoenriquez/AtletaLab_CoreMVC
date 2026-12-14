@@ -15,16 +15,26 @@ final class RecommendationService
             'SELECT * FROM program_templates WHERE archetypeId = ? AND objectiveId = ? AND isDemo = ? AND isShared = 1 ORDER BY title, versionNo, id',
             [$archetypeId, $objectiveId, (int)$demo],
         );
+        if ($templates === []) {
+            return [];
+        }
+        $runs = $this->store->all(
+            'SELECT r.templateVersionId, r.athleteId, r.closeReason, e.result, p.snapshot FROM routines r '
+            . 'JOIN program_templates t ON t.id = r.templateVersionId '
+            . 'LEFT JOIN training_evaluations e ON e.id = r.finalEvaluationId '
+            . 'JOIN program_versions p ON p.id = (SELECT v.id FROM program_versions v WHERE v.routineId = r.id '
+            . 'ORDER BY v.versionNo DESC LIMIT 1) '
+            . 'WHERE t.archetypeId = ? AND t.objectiveId = ? AND t.isDemo = ? AND t.isShared = 1 '
+            . 'AND r.athleteId <> ? AND r.closedAt IS NOT NULL AND r.isDemo = ?',
+            [$archetypeId, $objectiveId, (int)$demo, $athleteId, (int)$demo],
+        );
+        $byTemplate = [];
+        foreach ($runs as $run) {
+            $byTemplate[$run['templateVersionId']][] = $run;
+        }
         $ranking = [];
         foreach ($templates as $template) {
-            $runs = $this->store->all(
-                'SELECT r.athleteId, r.closeReason, e.result, p.snapshot FROM routines r '
-                . 'LEFT JOIN training_evaluations e ON e.id = r.finalEvaluationId '
-                . 'JOIN program_versions p ON p.id = (SELECT MAX(v.id) FROM program_versions v WHERE v.routineId = r.id) '
-                . 'WHERE r.templateVersionId = ? AND r.athleteId <> ? AND r.closedAt IS NOT NULL AND r.isDemo = ?',
-                [(int)$template['id'], $athleteId, (int)$demo],
-            );
-            $ranking[] = $template + self::score($runs);
+            $ranking[] = $template + self::score($byTemplate[$template['id']] ?? []);
         }
         usort($ranking, static fn(array $a, array $b): int => ($b['ieh'] ?? -1) <=> ($a['ieh'] ?? -1) ?: strcmp($a['title'], $b['title']));
 
@@ -40,7 +50,7 @@ final class RecommendationService
         $fatigue = 0;
         foreach ($runs as $row) {
             $snapshot = TrainingStore::decode($row['snapshot']);
-            if (!$snapshot['templateCompatible']) {
+            if (empty($snapshot['templateCompatible'])) {
                 continue;
             }
             $athlete = (int)$row['athleteId'];
@@ -51,7 +61,7 @@ final class RecommendationService
             }
             $result = $row['result'] === null ? null : TrainingStore::decode($row['result']);
             $compatible = !array_key_exists('templateId', $result ?? []) || $result['templateId'] === ($snapshot['templateId'] ?? null);
-            if ($result !== null && $compatible && $result['per'] !== null && $result['covered'] === $result['expected'] && $result['phase'] === 'normal') {
+            if ($result !== null && $compatible && TrainingEngine::isCompleteNormalWeek($result)) {
                 $per[] = $result['per'];
                 $perAthletes[$athlete] = true;
             }

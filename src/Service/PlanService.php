@@ -288,10 +288,6 @@ final class PlanService
                 continue;
             }
             $exerciseId = TrainingInput::integer($row['exerciseId'], 1, 2147483647, 'el ejercicio');
-            $exercise = $this->store->one('SELECT id, name, fatigueCoefficient FROM exercises WHERE id = ?', [$exerciseId]);
-            if (!$exercise) {
-                throw new DomainException('Uno de los ejercicios no está disponible.');
-            }
             $day = $row['day'] ?? '';
             $weekday = $day === '' ? [] : ['day' => TrainingInput::integer($day, 1, 7, 'el día de entrenamiento')];
             $items[] = [
@@ -299,7 +295,6 @@ final class PlanService
                 'sets' => TrainingInput::integer($row['sets'] ?? null, 1, 50, 'las series del plan'),
                 'reps' => TrainingInput::integer($row['reps'] ?? null, $rules['repMin'], $rules['repMax'], 'las repeticiones dentro del rango del objetivo'),
                 'weight' => TrainingInput::weight($row['weight'] ?? null),
-                'name' => $exercise['name'], 'coefficient' => (float)$exercise['fatigueCoefficient'],
             ] + $weekday;
         }
         if ($items === []) {
@@ -309,7 +304,20 @@ final class PlanService
             throw new DomainException('Asigna un día a todos los ejercicios del plan semanal.');
         }
 
-        return $items;
+        $exerciseIds = array_values(array_unique(array_column($items, 'exerciseId')));
+        $placeholders = implode(',', array_fill(0, count($exerciseIds), '?'));
+        $exercises = array_column($this->store->all(
+            'SELECT id, name, fatigueCoefficient FROM exercises WHERE id IN (' . $placeholders . ')',
+            $exerciseIds,
+        ), null, 'id');
+        if (count($exercises) !== count($exerciseIds)) {
+            throw new DomainException('Uno de los ejercicios no está disponible.');
+        }
+
+        return array_map(static fn(array $item): array => $item + [
+            'name' => $exercises[$item['exerciseId']]['name'],
+            'coefficient' => (float)$exercises[$item['exerciseId']]['fatigueCoefficient'],
+        ], $items);
     }
 
     private function dayLabels(array $items, mixed $raw): array

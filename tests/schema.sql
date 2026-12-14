@@ -11,7 +11,8 @@ CREATE TABLE archetypes (
 CREATE TABLE users (
     id INTEGER PRIMARY KEY AUTOINCREMENT, email VARCHAR(200) NOT NULL UNIQUE, firstName VARCHAR(50) NOT NULL, lastName VARCHAR(50) NOT NULL,
     password VARCHAR(200) NOT NULL, birthDate DATE NOT NULL, roleId INTEGER NOT NULL REFERENCES roles(id), archetypeId INTEGER REFERENCES archetypes(id),
-    isDemo BOOLEAN NOT NULL DEFAULT 0, username VARCHAR(30) UNIQUE, avatarInitial VARCHAR(8), credentialVersion INT NOT NULL DEFAULT 0,
+    isDemo BOOLEAN NOT NULL DEFAULT 0, username VARCHAR(30) UNIQUE, avatarInitial VARCHAR(8), avatarPhotoVersion CHAR(32),
+    credentialVersion INT NOT NULL DEFAULT 0,
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE account_email_codes (
@@ -19,6 +20,10 @@ CREATE TABLE account_email_codes (
     purpose VARCHAR(16) NOT NULL, selector CHAR(32) NOT NULL, digest CHAR(64) NOT NULL,
     issuedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (userId, purpose)
+);
+CREATE TABLE account_avatar_photos (
+    userId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    content BLOB NOT NULL
 );
 CREATE TABLE objectives (
     id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(50) NOT NULL,
@@ -35,21 +40,21 @@ CREATE TABLE routines (
     id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(20) NOT NULL UNIQUE, title VARCHAR(100) NOT NULL, description TEXT,
     status VARCHAR(20) NOT NULL DEFAULT 'Activa', athleteId INTEGER NOT NULL REFERENCES users(id), trainerId INTEGER NULL REFERENCES users(id),
     objectiveId INTEGER NOT NULL REFERENCES objectives(id), effectivenessScore DECIMAL(5,2) DEFAULT 0.00, isBestPractice BOOLEAN DEFAULT 0,
-    templateVersionId INT NULL,
+    templateVersionId INT NULL REFERENCES program_templates(id),
     isDemo BOOLEAN NOT NULL DEFAULT 0,
     retiredAt DATETIME NULL,
-    retiredBy INT NULL,
+    retiredBy INT NULL REFERENCES users(id),
     retireReason VARCHAR(300) NULL,
     closedAt DATETIME NULL,
     closeReason VARCHAR(20) NULL,
-    finalEvaluationId INT NULL,
+    finalEvaluationId INT NULL REFERENCES training_evaluations(id),
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP, CHECK (athleteId <> trainerId)
 );
 CREATE TABLE routine_exercises (
     id INTEGER PRIMARY KEY AUTOINCREMENT, targetSets INTEGER NOT NULL, targetReps INTEGER NOT NULL, currentWeight DECIMAL(6,2) NOT NULL,
     projectedWeight DECIMAL(6,2) NOT NULL,
     retiredAt DATETIME NULL,
-    retiredBy INT NULL,
+    retiredBy INT NULL REFERENCES users(id),
     retireReason VARCHAR(300) NULL,
     routineId INTEGER NOT NULL REFERENCES routines(id), exerciseId INTEGER NOT NULL REFERENCES exercises(id)
 );
@@ -115,6 +120,9 @@ CREATE TABLE IF NOT EXISTS training_sessions (
     submissionKey VARCHAR(64) NOT NULL UNIQUE
 );
 
+CREATE INDEX idx_program_versions_effective ON program_versions (routineId, effectiveAt, versionNo);
+CREATE INDEX idx_training_sessions_athlete_date ON training_sessions (athleteId, trainedAt, id);
+
 CREATE TABLE IF NOT EXISTS training_revisions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     sessionId INT NOT NULL REFERENCES training_sessions(id),
@@ -157,6 +165,8 @@ CREATE TABLE IF NOT EXISTS training_evaluations (
     result JSON NOT NULL,
     UNIQUE (routineId, weekStart, versionNo)
 );
+
+CREATE INDEX idx_training_corrections_athlete_status ON training_corrections (athleteId, status);
 
 CREATE TABLE IF NOT EXISTS training_approvals (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

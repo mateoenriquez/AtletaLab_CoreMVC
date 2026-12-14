@@ -186,10 +186,12 @@ abstract class TrainingController extends AppController
         }
         $back = match (static::AREA_ROLE) {
             'ADMIN' => ['controller' => 'Routines', 'action' => 'index'],
-            'ATHLETE' => ['action' => 'routines'],
-            default => ['action' => 'athlete', $athlete['id']],
+            'ATHLETE' => $routine ? ['action' => 'routine', $routine['id']] : ['action' => 'routines'],
+            default => $routine ? ['action' => 'routine', $routine['id']] : ['action' => 'athlete', $athlete['id']],
         };
-        $this->set(compact('athlete', 'routine', 'template', 'items', 'planVersion', 'exercises', 'objectives', 'references', 'referenceObjective', 'draft', 'dayLabels', 'trainer', 'back', 'formUrl', 'maxAutoIncrease'));
+        $backLabel = $routine && static::AREA_ROLE !== 'ADMIN' ? $routine['title']
+            : ($trainer ? $athlete['firstName'] . ' ' . $athlete['lastName'] : 'Rutinas');
+        $this->set(compact('athlete', 'routine', 'template', 'items', 'planVersion', 'exercises', 'objectives', 'references', 'referenceObjective', 'draft', 'dayLabels', 'trainer', 'back', 'backLabel', 'formUrl', 'maxAutoIncrease'));
         $this->viewBuilder()->setTemplatePath('Training')->setTemplate('routine_form');
 
         return null;
@@ -236,6 +238,24 @@ abstract class TrainingController extends AppController
         }
 
         return TrainingStore::evaluationRow($row);
+    }
+
+    protected function evaluationRecommendations(array $routine, array $result): array
+    {
+        if (!$result['planId'] || (!$result['deficient'] && $this->request->getQuery('templates') !== '1')) {
+            return [];
+        }
+        $plan = $this->store->one('SELECT snapshot FROM program_versions WHERE id = ? AND routineId = ?', [
+            (int)$result['planId'], (int)$routine['id'],
+        ]);
+        if ($plan === null) {
+            return [];
+        }
+        $rules = TrainingStore::decode($plan['snapshot'])['rules'];
+
+        return (new RecommendationService($this->store))->ranked(
+            (int)$routine['athleteId'], $rules['archetypeId'], $rules['objectiveId'], (bool)$routine['isDemo'],
+        );
     }
 
     protected function sessionHistory(int $id, ?int $routineId = null): array

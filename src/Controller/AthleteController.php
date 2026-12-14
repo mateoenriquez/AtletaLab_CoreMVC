@@ -20,10 +20,12 @@ class AthleteController extends TrainingController
     {
         $this->request->allowMethod(['get']);
         $routines = $this->routineSummaries($this->store->routines($this->actorId(), true));
+        $plans = $this->store->latestPlans(array_map('intval', array_column($routines, 'id')));
+        $now = TrainingCalendar::now();
         foreach ($routines as &$routine) {
-            $items = $this->store->latestPlan((int)$routine['id'])['snapshot']['items'] ?? [];
+            $items = $plans[(int)$routine['id']]['snapshot']['items'] ?? [];
             $routine['exercises'] = count($items);
-            $routine['today'] = count(TrainingSchedule::itemsFor($items, TrainingCalendar::now()));
+            $routine['today'] = count(TrainingSchedule::itemsFor($items, $now));
         }
         unset($routine);
         $this->set(compact('routines'));
@@ -41,11 +43,13 @@ class AthleteController extends TrainingController
         $routine = $this->store->routine($this->routeId($id), $this->actorId());
         $plan = $this->store->latestPlan((int)$id);
         $items = $this->exercisePlan($plan['snapshot']['items'] ?? []);
+        $now = TrainingCalendar::now();
+        $trainsToday = TrainingSchedule::itemsFor($items, $now) !== [];
         $sessions = array_reverse($this->store->sessions($this->actorId(), routineId: (int)$id));
         $personal = (new PlanService($this->store))->isPersonal((int)$id, $this->actorId());
         $returnDue = !$routine['closedAt'] && !$routine['retiredAt']
-            && (new EvaluationService($this->store))->returnDue($plan, TrainingCalendar::now());
-        $this->set(compact('routine', 'plan', 'items', 'sessions', 'personal', 'returnDue'));
+            && (new EvaluationService($this->store))->returnDue($plan, $now);
+        $this->set(compact('routine', 'plan', 'items', 'sessions', 'personal', 'returnDue', 'trainsToday'));
     }
 
     public function addRoutine(): ?Response
@@ -83,22 +87,31 @@ class AthleteController extends TrainingController
                 $this->validationError($error);
             }
         }
-        $candidateTime = $data['trainedAt'] ?? $this->request->getQuery('trainedAt') ?? $now->format('Y-m-d\TH:i:s');
+        $historicalOnly = $routine['retiredAt'] !== null || $routine['closedAt'] !== null || $routine['status'] === 'Completada';
+        $candidateTime = $data['trainedAt'] ?? $this->request->getQuery('trainedAt');
+        $chooseDate = $this->request->is('get') && $candidateTime === null
+            && ($historicalOnly || $this->request->getQuery('selectDate') === '1');
         $plan = null;
         $late = false;
         $formError = null;
-        try {
-            $trained = TrainingCalendar::sessionInput($candidateTime, $now);
-            $late = $trained < TrainingCalendar::week($now);
-            $plan = $service->planFor($routine, $trained);
-        } catch (DomainException $error) {
-            $formError = $error->getMessage();
+        if (!$chooseDate) {
+            $candidateTime ??= $now->format('Y-m-d\TH:i:s');
+            try {
+                $trained = TrainingCalendar::sessionInput($candidateTime, $now);
+                $late = $trained < TrainingCalendar::week($now);
+                if ($historicalOnly && !$late) {
+                    throw new DomainException('Elige una fecha de una semana terminada para solicitar un registro de esta rutina.');
+                }
+                $plan = $service->planFor($routine, $trained);
+            } catch (DomainException $error) {
+                $formError = $error->getMessage();
+            }
         }
         $trainedAt = is_string($candidateTime) ? $candidateTime : '';
         $entries = is_array($data['entries'] ?? null) ? $data['entries'] : [];
         $key = is_string($data['key'] ?? null) && preg_match('/^[a-f0-9]{32}$/D', $data['key']) ? $data['key'] : bin2hex(random_bytes(16));
         $trainerAssigned = !$late || $this->store->athlete($this->actorId())['trainerId'] !== null;
-        $this->set(compact('routine', 'plan', 'trainedAt', 'late', 'entries', 'key', 'formError', 'trainerAssigned'));
+        $this->set(compact('routine', 'plan', 'trainedAt', 'late', 'entries', 'key', 'formError', 'trainerAssigned', 'chooseDate', 'historicalOnly'));
 
         return null;
     }
@@ -113,6 +126,7 @@ class AthleteController extends TrainingController
     {
         $this->request->allowMethod(['get']);
         $this->sessionDisplay((new SessionService($this->store))->get($this->actorId(), $this->routeId($id)));
+        $this->set('sessionBack', ['action' => 'history']);
 
         return $this->render('session');
     }

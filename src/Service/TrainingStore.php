@@ -48,6 +48,20 @@ final class TrainingStore
         });
     }
 
+    public function withMaintenanceLock(Closure $work): mixed
+    {
+        $database = (string)$this->one('SELECT DATABASE() AS db')['db'];
+        $name = 'atletalab-core-' . substr(hash('sha256', $database), 0, 24);
+        if ((int)$this->one('SELECT GET_LOCK(?, 10) AS acquired', [$name])['acquired'] !== 1) {
+            throw new \RuntimeException('Hay otro mantenimiento de AtletaLab en curso.');
+        }
+        try {
+            return $work();
+        } finally {
+            $this->one('SELECT RELEASE_LOCK(?)', [$name]);
+        }
+    }
+
     public function athlete(int $id, ?int $trainerId = null): array
     {
         $row = $this->one(
@@ -155,6 +169,25 @@ final class TrainingStore
         return $row ? self::planRow($row) : null;
     }
 
+    public function latestPlans(array $routineIds): array
+    {
+        if ($routineIds === []) {
+            return [];
+        }
+        $placeholders = implode(', ', array_fill(0, count($routineIds), '?'));
+        $rows = $this->all(
+            'SELECT p.* FROM program_versions p WHERE p.routineId IN (' . $placeholders . ') '
+            . 'AND p.versionNo = (SELECT MAX(v.versionNo) FROM program_versions v WHERE v.routineId = p.routineId)',
+            $routineIds,
+        );
+        $plans = [];
+        foreach ($rows as $row) {
+            $plans[(int)$row['routineId']] = self::planRow($row);
+        }
+
+        return $plans;
+    }
+
     public function publish(int $routineId, int $authorId, array $snapshot, string $reason, string $effective, string $recorded): int
     {
         $previous = $this->latestPlan($routineId);
@@ -168,17 +201,30 @@ final class TrainingStore
         ]);
     }
 
-    public function sessions(int $athleteId, ?int $sessionId = null, ?string $before = null, ?string $after = null, ?int $routineId = null): array
-    {
+    public function sessions(
+        int $athleteId,
+        ?int $sessionId = null,
+        ?string $before = null,
+        ?string $after = null,
+        ?int $routineId = null,
+        ?int $includeEarlierRoutineId = null,
+    ): array {
         $sql = 'SELECT s.*, r.title, v.id AS revisionId, v.versionNo, v.planVersionId, v.reason, v.isVoid, v.entries, p.snapshot '
             . 'FROM training_sessions s JOIN routines r ON r.id = s.routineId JOIN training_revisions v ON v.sessionId = s.id '
             . 'JOIN program_versions p ON p.id = v.planVersionId WHERE s.athleteId = ? '
             . 'AND v.versionNo = (SELECT MAX(prev.versionNo) FROM training_revisions prev WHERE prev.sessionId = s.id)';
         $params = [$athleteId];
-        foreach (['s.id = ?' => $sessionId, 's.trainedAt < ?' => $before, 's.trainedAt >= ?' => $after, 's.routineId = ?' => $routineId] as $condition => $value) {
+        foreach (['s.id = ?' => $sessionId, 's.trainedAt < ?' => $before, 's.routineId = ?' => $routineId] as $condition => $value) {
             if ($value !== null) {
                 $sql .= ' AND ' . $condition;
                 $params[] = $value;
+            }
+        }
+        if ($after !== null) {
+            $sql .= $includeEarlierRoutineId === null ? ' AND s.trainedAt >= ?' : ' AND (s.trainedAt >= ? OR s.routineId = ?)';
+            $params[] = $after;
+            if ($includeEarlierRoutineId !== null) {
+                $params[] = $includeEarlierRoutineId;
             }
         }
 

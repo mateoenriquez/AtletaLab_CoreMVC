@@ -235,6 +235,21 @@ class AdminFlowTest extends TestCase
         $this->assertSession(1, 'Auth.id');
     }
 
+    public function testLogoutUsesCsrfProtectedPostAndClearsAccountSession(): void
+    {
+        $this->session(['Account' => ['change' => ['userId' => 1]]]);
+        $this->get('/users/logout');
+        $this->assertResponseCode(404);
+        $this->post('/users/logout');
+        $this->assertResponseCode(403);
+
+        $this->enableCsrfToken();
+        $this->post('/users/logout');
+        $this->assertRedirect('/users/login');
+        $this->assertSessionNotHasKey('Auth');
+        $this->assertSessionNotHasKey('Account');
+    }
+
     public function testCsrfIsRequiredForMutationAndGetCannotDelete(): void
     {
         $this->post('/objectives/add', TestDatabase::valid('Objectives'));

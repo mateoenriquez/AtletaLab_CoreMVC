@@ -2,9 +2,7 @@
 $this->assign('title', 'Resumen');
 $scope = $includeDemo ? [] : ['demo' => '0'];
 ?>
-<header class="workspace-heading"><div><h1>Resumen</h1><p>Asignaciones pendientes y actividad de entrenamiento.</p></div>
-    <?= $this->Html->link('Ir a seguimiento', ['controller' => 'TrainingAdmin', 'action' => 'index', '?' => $scope], ['class' => 'workspace-button workspace-button--primary']) ?>
-</header>
+<header class="workspace-heading"><div><h1>Resumen</h1><p>Asignaciones pendientes y actividad de entrenamiento.</p></div></header>
 <nav class="dashboard-scope" aria-label="Datos del resumen">
     <?= $this->Html->link('Todos los datos', ['action' => 'index'], ['class' => 'workspace-button', 'aria-current' => $includeDemo ? 'true' : null]) ?>
     <?= $this->Html->link('Solo datos reales', ['action' => 'index', '?' => ['demo' => '0']], ['class' => 'workspace-button', 'aria-current' => !$includeDemo ? 'true' : null]) ?>

@@ -84,10 +84,18 @@ class UsersTable extends AppTable
         return $rules;
     }
 
-    public function beforeSave(EventInterface $event, EntityInterface $entity): void
+    public function afterSave(EventInterface $event, EntityInterface $entity): void
     {
-        if (!$entity->isNew() && $entity->isDirty('password')) {
-            $entity->set('credentialVersion', (int)$entity->get('credentialVersion') + 1);
+        if ($entity->isNew() || (!$entity->isDirty('password') && !$entity->isDirty('email'))) {
+            return;
         }
+
+        $db = $this->getConnection();
+        $userId = $entity->get('id');
+        // La versión se incrementa sobre la fila modificada en la transacción de guardado.
+        $db->execute('UPDATE users SET credentialVersion = credentialVersion + 1 WHERE id = ?', [$userId]);
+        $db->delete('account_email_codes', ['userId' => $userId]);
+        $row = $db->execute('SELECT credentialVersion FROM users WHERE id = ?', [$userId])->fetch('assoc');
+        $entity->set('credentialVersion', (int)$row['credentialVersion']);
     }
 }

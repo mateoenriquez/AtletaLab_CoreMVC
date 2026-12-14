@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Test\TestCase\Controller;
 
 use App\Application;
+use App\Service\EvaluationService;
 use App\Service\PlanService;
 use App\Service\TrainingCalendar;
 use App\Service\TrainingDemo;
@@ -140,6 +141,61 @@ final class TrainingFlowTest extends TestCase
         $this->assertResponseContains('exercises/press_banca.jpg');
     }
 
+    public function testAdminCanRetryTrainerAssignmentWithoutLeavingTheAthlete(): void
+    {
+        $this->asUser(1);
+        $this->enableCsrfToken();
+        $this->post('/training-audit/athletes/4/assign', ['trainerId' => 4, 'reason' => 'Reasignación de prueba']);
+        $this->assertResponseCode(422);
+        $this->assertResponseContains('Selecciona una cuenta con rol Entrenador.');
+        $this->assertResponseContains('Guardar responsable');
+        $this->assertResponseContains('value="Reasignación de prueba"');
+        $this->assertResponseContains('href="/workout-logs/view/1"');
+
+        $this->post('/training-audit/athletes/4/assign', ['trainerId' => 2, 'reason' => 'Reasignación de prueba']);
+        $this->assertRedirect('/training-audit/athletes/4');
+        $this->get('/workout-logs/view/1');
+        $this->assertResponseContains('href="/training-audit/athletes/4"');
+    }
+
+    public function testTrainerCanReturnToTheirPanelFromAForbiddenPage(): void
+    {
+        $this->asUser(2);
+        $this->get('/users');
+        $this->assertResponseCode(403);
+        $this->assertResponseContains('href="/users/login"');
+        $this->get('/users/login');
+        $this->assertRedirect('/trainer');
+    }
+
+    public function testAuditPaginatesTheFilteredAthletesInStableOrder(): void
+    {
+        $store = new TrainingStore();
+        $fixture = $store->one('SELECT * FROM users WHERE id = ?', [4]);
+        unset($fixture['id']);
+        for ($number = 1; $number <= 21; $number++) {
+            $name = sprintf('Grupo %02d', $number);
+            $store->db->insert('users', [
+                'email' => "pagina-$number@atletalab.test", 'firstName' => $name, 'lastName' => 'Filtro',
+                'isDemo' => 0, 'username' => null,
+            ] + $fixture);
+        }
+
+        $this->asUser(1);
+        $this->get('/training-audit?q=Grupo+Filtro&demo=0&unassigned=1');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Página 1 de 2');
+        $this->assertResponseContains('Grupo 20 Filtro');
+        $this->assertResponseNotContains('Grupo 21 Filtro');
+        $this->get('/training-audit?q=Grupo+Filtro&demo=0&unassigned=1&page=2');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Grupo 21 Filtro');
+        $this->assertResponseNotContains('Grupo 20 Filtro');
+        $this->get('/training-audit?q=No+coincide');
+        $this->assertResponseOk();
+        $this->assertResponseContains('No hay atletas con esos filtros.');
+    }
+
     public function testExerciseHistoryUsesOnlyTheAthletesVisibleToTheRole(): void
     {
         $store = new TrainingStore();
@@ -210,7 +266,7 @@ final class TrainingFlowTest extends TestCase
     {
         $store = new TrainingStore();
         $templateId = $store->insert('program_templates', [
-            'code' => 'TEST-DRAFT', 'title' => 'Plan de referencia', 'versionNo' => 1, 'archetypeId' => 1, 'objectiveId' => 2, 'isDemo' => 0, 'isShared' => 1,
+            'code' => 'TEST-DRAFT', 'title' => 'Plan de referencia', 'versionNo' => 1, 'archetypeId' => 1, 'objectiveId' => 2, 'isDemo' => 1, 'isShared' => 1,
             'exercises' => TrainingStore::json([['exerciseId' => 1, 'sets' => 3, 'reps' => 10]]),
         ]);
         $url = '/trainer/athletes/4/routines/add';
@@ -350,6 +406,10 @@ final class TrainingFlowTest extends TestCase
         $this->get('/trainer/evaluations/' . $evaluation['id']);
         $this->assertResponseOk();
         $this->assertResponseContains('33,33%');
+        $this->assertResponseContains('Marcar como revisada');
+        $this->assertResponseNotContains('Aprobar y publicar pesos');
+        $this->post('/trainer/evaluations/' . $evaluation['id'] . '/review', ['reviewNote' => 'Revisar técnica antes de aumentar.']);
+        $this->assertRedirect('/trainer');
 
         $this->get('/trainer/routines/' . $routineId . '?from=' . substr($time, 0, 10) . '&through=' . substr($time, 0, 10));
         $this->assertResponseOk();
@@ -359,12 +419,154 @@ final class TrainingFlowTest extends TestCase
         $this->post('/trainer/routines/' . $routineId . '/retire', ['reason' => 'Final del bloque de prueba.']);
         $this->assertResponseCode(302);
 
+        $store->insert('program_templates', [
+            'code' => 'TEST-AUDIT-TEMPLATE', 'title' => 'Referencia para auditoría', 'versionNo' => 1,
+            'archetypeId' => 1, 'objectiveId' => 2, 'isDemo' => $store->routine($routineId)['isDemo'], 'isShared' => 1,
+            'exercises' => TrainingStore::json([['exerciseId' => 1, 'sets' => 3, 'reps' => 10]]),
+        ]);
+        $this->asUser(1);
+        $this->get('/training-audit/evaluations/' . $evaluation['id'] . '?templates=1');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Referencia para auditoría');
+        $this->assertResponseContains('Revisar técnica antes de aumentar.');
+        $this->assertResponseNotContains('Usar estructura');
+
         $this->asUser(4);
         $this->get('/athlete/history');
         $this->assertResponseOk();
         $this->assertResponseContains('Press con revisión');
         $this->assertNotNull($store->routine($routineId)['retiredAt']);
         $this->assertCount(1, $store->sessions(4));
+    }
+
+    public function testAthleteChoosesATrainingDateFromARestDayOrClosedRoutine(): void
+    {
+        $store = new TrainingStore();
+        $now = TrainingCalendar::now();
+        $week = TrainingCalendar::weekInput(null, $now);
+        $trainingDay = (int)$now->format('N') % 7 + 1;
+        $trained = $week->modify('+' . ($trainingDay - 1) . ' days')->setTime(12, 0);
+        $routine = (new PlanService($store))->publish(4, 2, null, [
+            'title' => 'Plan con día de descanso', 'objectiveId' => 2,
+            'items' => [['exerciseId' => 1, 'day' => $trainingDay, 'sets' => 3, 'reps' => 10, 'weight' => '30.00']],
+        ], $week->setTime(6, 0));
+        $path = '/athlete/routines/' . $routine;
+        $this->asUser(4);
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Hoy toca descanso en esta rutina.');
+        $this->assertResponseContains($path . '/sessions/add?selectDate=1');
+        $this->get($path . '/sessions/add?selectDate=1');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Elegir fecha y hora');
+        $this->assertResponseNotContains('data-session-form=');
+        $pastPath = $path . '/sessions/add?trainedAt=' . urlencode($trained->format('Y-m-d\TH:i:s'));
+        $this->get($pastPath);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Motivo del registro tardío');
+
+        (new EvaluationService($store))->close($routine, 2, 'completed', $now);
+        $this->get($path . '/sessions/add');
+        $this->assertResponseOk();
+        $this->assertResponseContains('Solicitar una sesión anterior');
+        $this->assertResponseNotContains('data-session-form=');
+        $this->get($path . '/sessions/add?trainedAt=' . urlencode($now->format('Y-m-d\TH:i:s')));
+        $this->assertResponseContains('Elige una fecha de una semana terminada para solicitar un registro de esta rutina.');
+        $this->assertResponseNotContains('data-session-form=');
+        $this->get($pastPath);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Motivo del registro tardío');
+        $this->assertSame([], $store->sessions(4, routineId: $routine));
+    }
+
+    public function testWeeklyReviewLinksToCreateOrPublishTheMissingPlan(): void
+    {
+        $store = new TrainingStore();
+        $now = TrainingCalendar::now();
+        $fixture = $store->one('SELECT * FROM users WHERE id = ?', [4]);
+        unset($fixture['id']);
+        $athlete = $store->insert('users', ['email' => 'sin-plan@atletalab.test', 'username' => null] + $fixture);
+        $store->assignTrainer($athlete, 2, 1, 'Preparar primera rutina', $now);
+        $this->asUser(2);
+        $path = '/trainer/evaluations/athletes/' . $athlete;
+        $this->get('/trainer/evaluations');
+        $this->assertResponseOk();
+        $this->assertResponseContains('href="' . $path . '"');
+        $this->assertResponseNotContains('target="_blank"');
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertResponseContains('href="/trainer/athletes/' . $athlete . '/routines/add"');
+
+        $routine = $store->insert('routines', [
+            'code' => 'TEST_PLAN_PENDING', 'title' => 'Rutina anterior', 'athleteId' => $athlete,
+            'trainerId' => 2, 'objectiveId' => 2, 'isDemo' => (int)$fixture['isDemo'],
+            'createdAt' => TrainingCalendar::utc($now), 'updatedAt' => TrainingCalendar::utc($now),
+        ]);
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Sin plan publicado');
+        $this->assertResponseContains('href="/trainer/routines/' . $routine . '/edit"');
+    }
+
+    public function testPendingReturnDoesNotHideAnUnpublishedHistoricalReview(): void
+    {
+        $store = new TrainingStore();
+        $now = TrainingCalendar::now();
+        $deloadAt = $now->modify('-8 days');
+        $week = TrainingCalendar::week($deloadAt)->modify('-7 days');
+        $routine = (new PlanService($store))->publish(4, 2, null, [
+            'title' => 'Antes de la descarga', 'objectiveId' => 2,
+            'items' => [['exerciseId' => 1, 'sets' => 3, 'reps' => 10, 'weight' => '30.00']],
+        ], $week->setTime(6, 0));
+        $plan = $store->latestPlan($routine);
+        $assignment = array_key_first($plan['snapshot']['items']);
+        $trained = $week->setTime(12, 0);
+        $this->assertSame('saved', (new SessionService($store))->capture(4, $routine, [
+            'key' => bin2hex(random_bytes(16)), 'trainedAt' => $trained->format('Y-m-d\TH:i:s'),
+            'entries' => [$assignment => ['record' => '1', 'rpe' => '6.0', 'sets' => [['weight' => '30.00', 'reps' => '10']]]],
+        ], $trained));
+        $snapshot = (new TrainingEngine())->adjustedPlan($plan['snapshot'], 'deload', [$assignment => 2400], $deloadAt);
+        $at = TrainingCalendar::utc($deloadAt);
+        $store->publish($routine, 2, $snapshot, 'Descarga aprobada', $at, $at);
+        $this->asUser(2);
+        $this->get('/trainer/evaluations/athletes/4?routine=' . $routine . '&week=' . $week->format('Y-m-d'));
+        $this->assertResponseOk();
+        $this->assertResponseContains('Restaurar pesos previos');
+        $this->assertResponseContains('action="/trainer/routines/' . $routine . '/evaluate"');
+        $this->assertResponseContains('Guardar evaluación y revisar propuestas');
+        $this->assertNull($store->latestEvaluation($routine, $week->format('Y-m-d')));
+    }
+
+    public function testHistoricalTemplatesRemainVisibleAfterAthleteProfileChanges(): void
+    {
+        $store = new TrainingStore();
+        $now = TrainingCalendar::now();
+        $week = TrainingCalendar::weekInput(null, $now);
+        $profile = $store->athlete(4, 2);
+        $routine = (new PlanService($store))->publish(4, 2, null, [
+            'title' => 'Plan de perfil histórico', 'objectiveId' => 2,
+            'items' => [['exerciseId' => 1, 'sets' => 3, 'reps' => 10, 'weight' => '30.00']],
+        ], $week->setTime(6, 0));
+        $template = $store->insert('program_templates', [
+            'code' => 'TEST_PROFILE_CHANGE', 'title' => 'Plantilla del perfil anterior', 'versionNo' => 1,
+            'archetypeId' => (int)$profile['archetypeId'], 'objectiveId' => 2, 'isDemo' => (int)$profile['isDemo'],
+            'isShared' => 1, 'exercises' => TrainingStore::json([['exerciseId' => 1, 'sets' => 3, 'reps' => 10]]),
+        ]);
+        $evaluation = (new EvaluationService($store))->evaluate($routine, 2, $week, $now);
+        $this->asUser(2);
+        $path = '/trainer/evaluations/' . $evaluation['id'] . '?templates=1';
+        $link = 'href="/trainer/athletes/4/routines/add?template=' . $template . '"';
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertResponseContains($link);
+
+        $newProfile = $store->one('SELECT id FROM archetypes WHERE id <> ? ORDER BY id LIMIT 1', [(int)$profile['archetypeId']]);
+        $store->db->update('users', ['archetypeId' => (int)$newProfile['id']], ['id' => 4]);
+        $this->get($path);
+        $this->assertResponseOk();
+        $this->assertResponseContains('Plantilla del perfil anterior');
+        $this->assertResponseContains('Estas plantillas corresponden al perfil histórico.');
+        $this->assertResponseNotContains($link);
     }
 
     private function asUser(int $id): void

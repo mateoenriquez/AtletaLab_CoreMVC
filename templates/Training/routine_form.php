@@ -9,10 +9,11 @@ foreach ($exercises as $exercise) {
     $exerciseOptions[$exercise['id']] = \App\Service\ExerciseCatalog::decorate($exercise);
 }
 ?>
-<div class="workspace-breadcrumb"><?= $this->Html->link($trainer ? $athlete['firstName'] . ' ' . $athlete['lastName'] : 'Rutinas', $back) ?></div>
+<div class="workspace-breadcrumb"><?= $this->Html->link($backLabel, $back) ?></div>
 <header class="workspace-heading"><div><h1><?= $routine ? 'Editar rutina' : 'Nueva rutina' ?></h1><p><?= h($athlete['firstName'] . ' ' . $athlete['lastName']) ?></p></div></header>
 <?php if (!$athlete['archetypeId']): ?>
     <p class="workspace-note">Administración debe asignar un arquetipo a este atleta antes de publicar una rutina.</p>
+    <?php return; ?>
 <?php endif; ?>
 <?php if ($trainer && !$routine && !$template && $objectiveOptions): ?>
 <details class="workspace-disclosure"<?= $referenceObjective !== null ? ' open' : '' ?>>

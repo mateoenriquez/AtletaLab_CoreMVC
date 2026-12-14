@@ -12,6 +12,7 @@ class AppView extends View
         parent::initialize();
         $this->loadHelper('Admin');
         $this->loadHelper('Form', ['templates' => [
+            'hiddenBlock' => '<div hidden>{{content}}</div>',
             'inputContainer' => '<div class="input {{type}}{{required}}">{{content}}</div>',
             'inputContainerError' => '<div class="input {{type}}{{required}} has-error">{{content}}{{error}}</div>',
             'error' => '<div class="error-message" role="alert">{{content}}</div>',

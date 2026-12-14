@@ -1,6 +1,6 @@
 # Arquitectura de AtletaLab
 
-Core de la primera versión. Código y referencias revisados el 30 de noviembre de 2026. Las rutas son relativas a la raíz.
+Core de la primera versión. Revisión del Avance 3 del 12 de diciembre de 2026. Las rutas son relativas a la raíz.
 
 ## 1. Core Técnico y Arquitectura General
 
@@ -8,7 +8,7 @@ AtletaLab gestiona planes y calcula cumplimiento por ejercicio (PER), fatiga y t
 
 | Componente | Versión y evidencia |
 | --- | --- |
-| PHP | ≥8.1, plataforma Composer 8.1.0. `composer.json` |
+| PHP | ≥8.2, plataforma Composer 8.2.0. `composer.json` |
 | CakePHP y Authentication | 5.2.16 y 3.3.7. `composer.lock` |
 | Persistencia | PDO MySQL, InnoDB, utf8mb4. DDL declara MySQL ≥8.0.16 o MariaDB ≥10.6. `config/app.php` y `config/schema/atletalab.sql` |
 | Frontend | Plantillas PHP, JavaScript nativo y Dart Sass 1.108.2. BEM en componentes nuevos. `package-lock.json`, `assets/scss/` y `webroot/js/` |
@@ -44,21 +44,14 @@ El usuario añadió una `propuesta de Gemini` sobre RPE/RIR, e1RM, doble progres
 | `src/Service/` | Calendario, validación y persistencia versionada, motor y semillas. |
 | `templates/{Trainer,Athlete,TrainingAdmin,Training}/` | Interfaces por rol, layout `training` y componentes comunes bajo `templates/element/Training/`. |
 | `assets/scss/` / `webroot/css/` | `atletalab.scss` compila a `atletalab.css`. `_legacy.scss` conserva estilos del panel ADMIN. |
-| `bin/cake.php` y `src/Command/` | Runner CLI para `admin_password`, `core_upgrade` y `core_demo`. `bin/setup.php` crea la configuración inicial. |
+| `bin/cake.php` y `src/Command/` | Runner CLI para `admin_password`, `core_upgrade`, `core_demo`, `core_tick` y `account_inbox`. `bin/setup.php` crea la configuración inicial. |
 | `config/schema/atletalab.sql` y `tests/schema.sql` | Esquema MySQL de instalación vacía y espejo SQLite para pruebas. |
 
 `/users/login` permite GET/POST, `/users/logout` exige POST y las áreas operativas comienzan en `/trainer`, `/athlete` y `/training-audit`. ADMIN conserva el dashboard `/` y los recursos registrados en `config/admin.php`. Los tres selectores JSON de ADMIN pasan por `ExercisesController::byMuscleGroup()`, `UsersController::athletesByArchetype()` y `RoutineExercisesController::byRoutine()`. `AppController::json()` responde con `data` o `error`.
 
-### Backup previo a implementación
+### Respaldo previo a la implementación
 
-Snapshot de archivos creado **30 de noviembre de 2026, 01:54:52, America/Guayaquil**, antes de esta reconciliación documental:
-
-- ZIP: `backups/AtletaLab-pre-core-2026-11-30_01-54-52/AtletaLab-proyecto-completo.zip`.
-- Incluye **3.044 archivos**, `.git/`, `vendor/`, configuración local y archivos ignorados/runtime presentes. Conserva directorios vacíos; excluye la propia carpeta raíz `backups/` para evitar auto inclusión.
-- `BACKUP_MANIFEST.json`, dentro y junto al ZIP, registra rutas, tamaños y SHA-256. Se reabrió el ZIP, se comprobó CRC y se verificó el hash de cada archivo. SHA-256 del ZIP: `5ec1958dbc70f11c3bf0c330219450e13545717f4ed168792773f5cfdae13219`; también guardado en `AtletaLab-proyecto-completo.zip.sha256`.
-- Los cinco originales aportados están preservados aparte en `referencias/` dentro de esa carpeta de backup; `REFERENCIAS_MANIFEST.json` registra el hash verificado de cada original/copia. La lista de diagramas más abajo identifica esas referencias.
-- Es un backup de **archivos del proyecto**, no un dump de una base MySQL/MariaDB externa. Contiene el SQL inicial y cualquier archivo local presente; no se abrió ni modificó una BD para crearlo. Antes de una futura migración con datos se necesita además respaldo de esa instancia.
-- Para recuperar: verificar el checksum, extraer a **un directorio distinto y vacío** y usar el contenido `project/`; contrastar con el manifiesto. No sobrescribir trabajo posterior o una configuración local por restauración indiscriminada. Los documentos del ZIP son las versiones previas a esta actualización, deliberadamente.
+El respaldo de archivos previo a la implementación y sus manifiestos se conservan fuera del repositorio. Para actualizar una instalación con datos, se debe respaldar y verificar la base por separado. [Migración y despliegue](README.md#migración-y-despliegue)
 
 ## 3. Roles, Permisos y Seguridad
 
@@ -73,13 +66,19 @@ Snapshot de archivos creado **30 de noviembre de 2026, 01:54:52, America/Guayaqu
 
 `TrainingStore::athlete()/routine()` y `SessionService::get()` acotan registros al titular o entrenador actual. `TrainingStore::assignTrainer()` valida roles y audita el cambio. `UsersController::validateForm()` protege el rol del ADMIN en uso y `UsersTable::buildRules()` protege relaciones vigentes. `LoginThrottleMiddleware` limita POST de login por IP. `Application::middleware()` aplica CSRF y `APP_HTTPS` gobierna las cookies seguras y HSTS.
 
-`AccountController::index()` comparte `/mi-cuenta` entre los tres roles autenticados. Permite guardar el usuario y las iniciales directamente y verifica los cambios de contraseña contra el correo registrado. Nombre y apellido se administran en Usuarios. `AccountController::recover()` es público y responde de forma uniforme para correos conocidos y desconocidos. `AccountCodes` enlaza el código a su solicitud, limita su vigencia y registra la huella y los intentos. Cambiar la contraseña incrementa `users.credentialVersion`, que `AppController` comprueba para revocar sesiones anteriores. `AccountMail` usa `tmp/mailbox` para URLs de loopback o SMTP cuando se configura. La pantalla local muestra el comando para consultar la bandeja por CLI.
+`AccountController::index()` comparte `/mi-cuenta` entre los tres roles autenticados. Permite guardar el usuario y la foto de perfil directamente y verifica los cambios de contraseña contra el correo registrado. Nombre y apellido se administran en Usuarios. `AccountController::recover()` es público y devuelve el mismo mensaje para correos válidos conocidos y desconocidos. `AccountCodes` enlaza el código a su solicitud, limita su vigencia y registra la huella y los intentos. Tras verificar el código, el cambio de contraseña y la invalidación de códigos se guardan de forma atómica. Una edición administrativa del correo o la contraseña también revoca los códigos de la cuenta. `AppController` comprueba `users.credentialVersion` y revoca sesiones anteriores. `AccountMail` usa `tmp/mailbox` para URLs de loopback o SMTP por TLS cuando se configura. La pantalla local muestra el comando para consultar la bandeja por CLI.
+
+`ProfilePhoto` valida tamaño, formato real y dimensiones antes de decodificar y recortar con GD. `AccountPhotos` guarda la miniatura PNG y su versión en una transacción. `GET /mi-cuenta/foto` sirve la foto del titular autenticado con tipo fijo y caché privada deshabilitada. La barra y el panel de cuenta comparten el avatar y usan la inicial del nombre cuando falta la foto.
 
 `templates/element/App/shell.php` comparte avatar, navegación y cierre de sesión. ADMIN tiene Resumen, Seguimiento, Rutinas, Ejercicios y Configuración con Usuarios, Arquetipos y Objetivos. El router expone Arquetipos de solo lectura y mantiene Roles como catálogo interno. Ejercicios asignados y registros anteriores se consultan desde su contexto.
+
+`config/guides/` define bienvenida, recorrido y pasos por pantalla para cada rol. `templates/element/App/guide.php` construye los enlaces del recorrido con la misma navegación que renderiza el layout. `guide.js` ofrece la bienvenida en la primera visita al inicio y almacena el paso, la omisión y la finalización en el navegador por cuenta y rol. La guía de pantalla usa un diálogo que deja los controles de la aplicación accesibles. Las guías usan las rutas y permisos existentes y carecen de escrituras en la base.
 
 `TrainingController::exercises()/exercise()` añade la biblioteca de solo lectura al menú de TRAINER y ATHLETE. El entrenador elige entre sus atletas asignados y se comprueba el alcance en servidor. El atleta consulta sus propias sesiones. `ExerciseCatalog` combina los ejercicios persistidos con `config/exercise_catalog.php` para las imágenes y los músculos principales. `ExerciseHistory::forAthlete()` calcula carga máxima real y volumen por sesión con las series de trabajo de la última revisión. Los registros agregados anteriores muestran su carga guardada en un gráfico separado y conservan sus valores originales. El resumen de rutina agrega las series planificadas según el músculo principal de cada asignación.
 
 `DashboardController::index()` incluye la demostración en el Resumen y etiqueta sus registros recientes. `?demo=0` filtra métricas y listados a datos reales. Las tarjetas enlazan a Seguimiento y Rutinas con el mismo alcance. La exclusión de muestras en el motor de recomendaciones sigue basada en `isDemo`. El listado ADMIN de Ejercicios reusa las imágenes de `ExerciseCatalog`, igual que el editor común.
+
+`TrainingAdminController::index()` pagina Seguimiento por estado de asignación, apellido, nombre e identificador y conserva sus filtros. Su detalle de evaluación permite consultar la decisión del entrenador y las plantillas compatibles en el mismo alcance histórico y de origen que usa TRAINER.
 
 `TrainerController::evaluations()` lista atletas asignados, arquetipo, objetivo y rutina vigente. `weeklyReview()` comprueba el alcance y consulta `EvaluationService::preview()`. `TrainingEngine::evaluate()` calcula el PER de la rutina seleccionada y desglosa sesiones, tonelaje y fatiga entre esta y las demás rutinas del atleta con el mismo origen `isDemo`. La vista relaciona ambos resultados y muestra señales simultáneas. `TrainerController::index()` usa `CoachQueue` para ordenar retornos, alertas y propuestas vigentes. Registrar una decisión crea una fila en `training_attention` para esa versión de evaluación.
 
@@ -89,8 +88,9 @@ Snapshot de archivos creado **30 de noviembre de 2026, 01:54:52, America/Guayaqu
 
 | Tablas | Relaciones y estado |
 | --- | --- |
-| `roles`, `users` | Usuario con rol obligatorio y arquetipo opcional, email único, alias opcional único, iniciales configurables, hash, versión de credenciales e indicador de demostración. |
+| `roles`, `users` | Usuario con rol obligatorio y arquetipo opcional, email único, alias opcional único, versión de foto, hash, versión de credenciales e indicador de demostración. |
 | `account_email_codes` | Una solicitud vigente por usuario y propósito, con selector, huella, vencimiento y número de intentos. |
+| `account_avatar_photos` | Una miniatura PNG por usuario, con eliminación en cascada al borrar la cuenta. |
 | `archetypes`, `objectives`, `exercises` | Catálogos de parámetros de progresión, umbrales, metas y coeficientes. Sus validaciones viven en las clases Table. |
 | `routines`, `routine_exercises` | Rutina con atleta, entrenador original opcional, objetivo y plantilla. Cada asignación referencia rutina y ejercicio. Guardan prescripción y retiro. La rutina conserva estado y resultado de cierre. |
 | `workout_logs` | Resumen heredado por asignación con series, peso, reps, RPE y fecha. Consulta de solo lectura. |
@@ -100,8 +100,44 @@ Snapshot de archivos creado **30 de noviembre de 2026, 01:54:52, America/Guayaqu
 | `training_sessions`, `training_revisions`, `training_corrections` | Identidad de sesión, clave de reintento y propietario. Revisión por serie con plan y autor. Solicitudes y decisiones de semanas cerradas. |
 | `training_evaluations`, `training_approvals` | Evaluación por semana, versión y huella de entradas. Aprobación única con autor y plan aplicado. |
 | `training_attention` | Decisión del entrenador por versión de evaluación, con autor, fecha y observación. |
+| `schema_changes` | Registro de actualizaciones aplicadas por CLI, con marca UTC. |
 
-`PlanService::retire()/retireAssignment()` registra retiro, autor y motivo. Las FKs restrictivas del DDL protegen las filas históricas. `TrainingStore::forAthlete()` bloquea la fila del atleta en MySQL al iniciar la mutación. `CoreSchemaUpgrade::run()` actualiza el esquema existente y deduce responsable solo si el vínculo activo es inequívoco. `TrainingDemo::seed()` genera datos sintéticos excluidos de métricas reales.
+`PlanService::retire()/retireAssignment()` registra retiro, autor y motivo. Las FKs restrictivas del DDL protegen las filas históricas. `TrainingStore::forAthlete()` bloquea la fila del atleta en MySQL al iniciar la mutación. `CoreSchemaUpgrade::run()` y `core_demo` serializan cambios de mantenimiento por base. La actualización infiere el responsable si el vínculo activo es inequívoco y etiqueta ejemplos reconocibles con una firma de identidad de las semillas y una comprobación del historial. Las cuentas nuevas de ejemplo se crean con un valor de contraseña inutilizable. `TrainingDemo::seed()` genera datos sintéticos excluidos de métricas reales.
+
+### Relaciones principales del esquema actual
+
+```mermaid
+erDiagram
+    roles ||--o{ users : rol
+    archetypes o|--o{ users : perfil
+    users ||--o| trainer_responsibilities : atleta
+    users ||--o{ trainer_responsibilities : entrenador
+    users ||--o{ responsibility_events : atleta
+    users ||--o{ account_email_codes : titular
+    users ||--o| account_avatar_photos : foto
+    archetypes ||--o{ program_templates : arquetipo
+    objectives ||--o{ program_templates : objetivo
+    program_templates o|--o{ routines : estructura
+    users ||--o| program_drafts : atleta
+    program_templates ||--o{ program_drafts : estructura
+    users ||--o{ routines : atleta
+    objectives ||--o{ routines : objetivo
+    routines ||--o{ routine_exercises : asigna
+    exercises ||--o{ routine_exercises : ejercicio
+    routine_exercises ||--o{ workout_logs : resumen_heredado
+    routines ||--o{ program_versions : versiones
+    routines ||--o{ training_sessions : sesiones
+    training_sessions ||--o{ training_revisions : revisiones
+    program_versions ||--o{ training_revisions : prescripcion
+    routines ||--o{ training_corrections : solicitudes
+    training_sessions o|--o{ training_corrections : sesion
+    routines ||--o{ training_evaluations : semanas
+    training_evaluations ||--o| training_approvals : publica
+    training_evaluations ||--o| training_attention : revision
+    program_versions ||--o{ training_approvals : resultado
+```
+
+El DDL detalla también las FKs de autoría y las referencias de las correcciones a la versión del plan y a la revisión de origen. La revisión inicial se guarda en la misma transacción que la sesión. Los índices de fechas cubren versiones por rutina y vigencia, sesiones por atleta y fecha y correcciones por atleta y estado.
 
 `TrainingCalendar` interpreta las fechas en `America/Guayaquil` y convierte la persistencia a UTC. `TrainingController::sessionHistory()` filtra sesiones por fechas locales y `TrainingEngine::totals()` agrega revisiones vigentes. La identidad vive en Authentication.Session. `config/app.php` define cachés en disco. El frontend conserva estado local por formulario.
 
@@ -151,8 +187,8 @@ Los ocho conceptos de UML-P1/ER-P1 corresponden a las ocho entidades actuales, p
 
 1. `POST /trainer/routines/{id}/evaluate` exige semana terminada mediante `TrainingCalendar::weekInput()`. `EvaluationService::evaluate()` carga planes y sesiones vigentes.
 2. `TrainingEngine::evaluate()` calcula cobertura, PER, fatiga, tonelaje y propuestas. `EvaluationService` conserva versiones y reutiliza entradas idénticas.
-3. `TrainerController::evaluation()` usa `RecommendationService::ranked()` para casos deficientes o bajo petición. El ranking agrupa ejecuciones compatibles por plantilla y perfil.
-4. `TrainerController::approve()` llama `EvaluationService::approve()`. Comprueba vigencia y alcance, guarda decisión y nueva prescripción. `TrainingAdminController::evaluation()` audita el resultado.
+3. `TrainingController::evaluationRecommendations()` solicita el ranking en caso de PER deficiente o bajo petición. `RecommendationService::ranked()` carga las plantillas y sus ejecuciones por perfil y origen en dos consultas. La vista ADMIN muestra el ranking y la decisión registrada. TRAINER puede reutilizar una plantilla.
+4. `TrainerController::approve()` llama `EvaluationService::approve()`. Comprueba vigencia y alcance y guarda la decisión y la nueva prescripción. El seguimiento admite señales sin cambio de carga. El retorno exige los pesos previos guardados en el snapshot.
 
 ## 6. Guía de Extensión
 
@@ -185,7 +221,7 @@ Los diagramas del primer progreso se conservan en el respaldo local como referen
 | `AdminController` y metadata | Cambiar una convención común afecta varios módulos y vistas. |
 | `LoginThrottleMiddleware::consumeAttempt()` | La caché de archivos comparte el límite de IP detrás de NAT. |
 
-Pruebas en `tests/TestCase/Service/CoreWorkflowTest.php` y `tests/TestCase/Controller/TrainingFlowTest.php`. `TestDatabase::reset()` exige SQLite aislada. `docs/VERIFICACION.md` recoge una revisión anterior.
+Pruebas en `tests/TestCase/Service/CoreWorkflowTest.php` y `tests/TestCase/Controller/TrainingFlowTest.php`. `TestDatabase::reset()` exige SQLite aislada. La verificación del esquema y del despliegue local en MySQL se registra en [Avance 3](docs/AVANCE_3.md).
 
 ## 8. Dudas, Ambigüedades y Decisiones de Diseño
 
@@ -201,29 +237,29 @@ El usuario pidió cerrar los siete puntos con las propuestas de la revisión. Es
 #### 1. Meta flexible y PER
 
 - El entrenador elige `targetReps` dentro del rango del objetivo y aprueba peso y número de series por asignación. Cada cambio de meta, carga o parámetros crea una versión del plan. Se conserva la meta al subir el peso salvo cambio explícito. Un atleta puede lograr 10 repeticiones a la carga anterior, progresar a 12 y volver a tener meta de 10 al aprobar una carga mayor.
-- Para una ejecución comparable al peso aprobado, contar las series de trabajo en orden hasta el número planificado. Por cada una, contar como máximo las repeticiones meta. Las series planificadas que se sabe que quedaron pendientes aportan cero. El cumplimiento es `100 × suma(reps de cada serie limitadas a su meta) / (series meta × reps meta)`. Una ejecución registrada con cero series aporta cero. Una ejecución sin registro es evidencia ausente. Las series y repeticiones adicionales se presentan como progreso por separado.
+- Para una ejecución comparable al peso aprobado, contar las series de trabajo en orden hasta el número planificado. Por cada una, contar como máximo las repeticiones meta. Las series planificadas pendientes y los intentos registrados con cero repeticiones aportan cero en su posición. El cumplimiento es `100 × suma(reps de cada serie limitadas a su meta) / (series meta × reps meta)`. Una ejecución registrada con cero series aporta cero. Una ejecución sin registro es evidencia ausente. Las series y repeticiones adicionales se presentan como progreso por separado.
 - Promediar los registros de cada asignación y después las asignaciones con igual peso. Mostrar dos decimales y usar la precisión completa para las decisiones. Para `3 × 10`, `3 × 8` da 80%, `2 × 10` da 66,67%, y `3 × 12` da 100%. Las series `10, 10, 8` dan 93,33%. Cada asignación prevista durante el periodo debe contar con al menos una ejecución comparable para que el PER se considere completo. Si hay algunas asignaciones con datos, mostrar PER parcial y cobertura. Con cero asignaciones evaluables, mostrar «Sin datos».
 - Usar `Objectives.minSuccessRate` como umbral de éxito. Incorporar un umbral configurable de deficiencia por objetivo, estrictamente menor que el de éxito. Inicializarlo con el menor de 50% y el umbral de éxito menos un punto porcentual. Una evaluación completa con PER estrictamente inferior a ese valor activa la búsqueda de otra rutina. Un PER parcial queda disponible para consulta. El e1RM, RIR, duración y sus fórmulas se reservan para una fase posterior. RPE mide esfuerzo e IF mide la fatiga según el modelo del proyecto.
 
 #### 2. Progresión, mantenimiento y estancamiento
 
 - Comparar registros normales de la misma asignación y prescripción de trabajo. Usar la carga aprobada como base, con igualdad según el valor decimal registrado. Excluir descargas y registros anulados. Un intento normal a otra carga, o con datos inciertos, interrumpe la secuencia comparable. Una nueva prescripción inicia otra secuencia.
-- Sugerir aumento tras dos ejecuciones consecutivas que completan todas las series y alcanzan la meta en cada una, con RPE de trabajo igual o inferior al límite del arquetipo y menor que 9,5. Para emitir propuestas en una evaluación semanal, la última ejecución que respalda la propuesta debe caer en esa semana. Calcular `peso_aprobado × (1 + incPercentage/100)`. El entrenador elige la carga aplicable según el equipo y la confirma. Si la carga aprobada es cero o el equipo carece de un aumento disponible, mostrar revisión manual.
+- Sugerir aumento tras dos ejecuciones consecutivas que completan todas las series y alcanzan la meta en cada una, con RPE de trabajo igual o inferior al límite del arquetipo y menor que 9,5. Para emitir propuestas en una evaluación semanal, la última ejecución que respalda la propuesta debe caer en esa semana. Calcular `peso_aprobado × (1 + incPercentage/100)` a centésimas de kg. El entrenador elige la carga aplicable según el equipo y la confirma. Mostrar revisión manual si la carga base es cero, si el redondeo o el límite del campo impiden proponer un aumento efectivo o si el equipo carece de una carga disponible.
 - Confirmar estancamiento cuando hay 3 fallos consecutivos en inicial, 4 en intermedio o 6 en avanzado, con la meta incompleta y RPE de al menos 9,5 en cada ejecución. Los recuentos son parámetros editables del arquetipo. La ventana puede atravesar semanas. Si entre el primer y el último intento aumenta el total de repeticiones con las mismas series y sin aumento de RPE, o si el RPE baja al menos 0,5 con la misma carga, series y repeticiones, mantener en observación. Para cada asignación con estancamiento confirmado, aplicar `cumplimiento × (1 - stagnationPenalty/100)` únicamente al diagnóstico de esa asignación. El PER y el IEH conservan el cumplimiento original.
 - Cuando los criterios de aumento o estancamiento no se cumplan, mantener la prescripción y mostrar el motivo observado. En una ejecución abierta, mostrar En Descarga durante el periodo aprobado, Estancada si hay algún diagnóstico vigente confirmado y Activa en el resto de casos. El entrenador cierra la ejecución con fecha y motivo. Completada corresponde a un cierre exitoso. Los demás cierres muestran su motivo y también ponen fin al registro de sesiones en esa ejecución. El retiro de la lista activa es independiente del resultado de cierre.
 
 #### 3. Sesión, evaluación semanal y fatiga
 
 - Registrar la fecha real y el orden de ejecución en una sesión del atleta, aparte de la fecha de captura. Asociar cada asignación a un único registro vigente dentro de la sesión. Capturar series individuales con peso, reps y distinción entre trabajo y calentamiento, más el RPE global del ejercicio en esa sesión. Un ejercicio puede aparecer en varias asignaciones planificadas. Cada una se registra y evalúa por su propia identidad. Los intentos a un peso diferente aportan a la fatiga, aunque queden fuera del PER comparable. Las series de calentamiento quedan fuera de los cálculos de trabajo.
-- Evaluar la semana local completa de lunes a domingo en `America/Guayaquil`. El comando `core_tick` guarda la última semana cerrada y también existe consulta a demanda. Los timestamps se guardan en UTC. El umbral de fatiga se aplica a semanas completas. Para cada ejercicio registrado, `IF = RPE del ejercicio × series de trabajo completadas × coeficiente`. El ratio semanal es `suma de IF vigentes / maxFatigueThreshold`, con el umbral congelado para el periodo. El tonelaje suma peso por repeticiones de las series de trabajo.
-- Con ratio `>= 1`, pausar sugerencias de aumento. Recomendar descarga si la semana normal completa anterior tiene una mejora documentada frente a la semana normal anterior a ella. Comparar los últimos registros de la misma asignación en ambos periodos. Cuenta como mejora hacer más repeticiones con la misma carga y el mismo número de series sin subir RPE, o cumplir la misma meta a una carga aprobada mayor con RPE controlado. Si falta esa evidencia, mostrar alerta para revisión del entrenador y conservar el plan vigente. Una alerta puede aparecer con PER parcial. La sugerencia de cambio de rutina por PER puede coexistir con la alerta o la descarga.
+- Evaluar la semana local completa de lunes a domingo en `America/Guayaquil`. El comando `core_tick` guarda la última semana cerrada y también existe consulta a demanda. Los timestamps se guardan en UTC. El umbral de fatiga se aplica a semanas completas. Para cada ejercicio registrado, `IF = RPE del ejercicio × series de trabajo con al menos una repetición × coeficiente`. El ratio semanal es `suma de IF vigentes / maxFatigueThreshold`, con el umbral congelado para el periodo. El tonelaje suma `peso en kg × repeticiones` de las series de trabajo.
+- Con ratio `>= 1`, pausar sugerencias de aumento. Recomendar descarga si las dos semanas previas son normales y la más reciente tiene una mejora documentada. Usar el último registro de la asignación en cada semana y exigir que ambos sean comparables. A igual peso aprobado, cuenta hacer más repeticiones en el mismo número de series a ese peso sin subir el RPE. También cuenta cumplir la misma meta a una carga aprobada mayor con RPE controlado. Si falta evidencia o ninguna carga admite una reducción efectiva a centésimas, conservar el plan y mostrar alerta. Una alerta puede aparecer con PER parcial y coexistir con la sugerencia de cambio de rutina.
 - El entrenador confirma el peso de descarga calculado como `peso base × (1 - deloadPercentage/100)`. Tras siete días exactos, `EvaluationService::returnDue()` habilita el retorno con o sin sesiones. `returnPlan()` publica los pesos previos y verifica la versión esperada. Al aprobar la descarga, el entrenador puede autorizar que `core_tick` publique dicho retorno al vencer o revocar esa autorización desde la rutina. Durante la descarga se excluyen sus registros de las secuencias de progresión y estancamiento.
 
 #### 4. Historial de plantillas y recomendaciones
 
 - Agrupar ejecuciones por **versión de plantilla**, arquetipo y objetivo que regían al iniciar. Excluir del ranking las ejecuciones del atleta destinatario. Un atleta necesita arquetipo, un entrenador asignado y al menos una asignación de ejercicio para activar una rutina evaluable. Congelar esos vínculos y parámetros en el contexto histórico de cada ejecución y evaluación. Los cambios de catálogo o asignación rigen hacia adelante.
 - `PlanService::resolveTemplate()` comparte la estructura cuando TRAINER indica un nombre público. Conserva la versión si solo cambian los pesos y usa otra versión cuando cambia la estructura. Una semana con varias estructuras queda fuera del PER histórico de una sola plantilla. `RecommendationService::ranked()` ofrece plantillas compartidas compatibles y mantiene separados los datos reales y de prueba.
-- Para cada plantilla y perfil, promediar un PER final completo y comparable por ejecución elegible. Usar la última semana normal completa al cierre de la ejecución. Contar como abandono por fatiga únicamente un cierre que el entrenador haya registrado con ese motivo explícito. El denominador de abandono incluye todas las ejecuciones cerradas con motivo conocido. Retirar del listado, estancarse o seguir en curso son eventos distintos. Mantener por separado los recuentos de ambos componentes.
+- Para cada plantilla y perfil, promediar un PER final completo y comparable por ejecución elegible. Usar la semana elegible más reciente anterior a la semana del cierre, con PER completo, fase normal durante todo el periodo y una sola estructura para el ranking. Contar como abandono por fatiga únicamente un cierre que el entrenador haya registrado con ese motivo explícito. El denominador de abandono incluye todas las ejecuciones cerradas con motivo conocido. Retirar del listado, estancarse o seguir en curso son eventos distintos. Mantener por separado los recuentos de ambos componentes.
 - Calcular `IEH = 0,6 × PER promedio + 0,4 × (100 - % abandono por fatiga)` cuando cada componente tenga al menos tres atletas distintos. Ordenar por IEH descendente, mostrar empates y mostrar «Historial insuficiente» cuando falten datos. Reconocer una mejor práctica al cierre exitoso con PER completo por encima o igual al umbral de éxito y ratio de fatiga inferior a 1. El ranking considera todas las ejecuciones elegibles, incluidos abandonos válidos. Presentar plantillas y resultados agregados. Las cargas iniciales las valida el entrenador por ejercicio. Mientras falte esa validación, se puede consultar la plantilla y dejar la asignación como borrador.
 - Preparar semillas independientes con plantillas y ejecuciones sintéticas, identificadas como demostración y separadas de las estadísticas reales. Cubrir éxito, abandono explícito por fatiga, empate y ausencia de coincidencias. Como control, para PER de 90, 85, 88 y 65 y un abandono en cuatro cierres, el promedio es 82, el abandono es 25% y el IEH es 79,2.
 
@@ -236,7 +272,7 @@ El usuario pidió cerrar los siete puntos con las propuestas de la revisión. Es
 #### 6. Correcciones y retiro con historial
 
 - Para una semana abierta, el atleta puede corregir o anular sus propios registros con motivo. Para una semana cerrada, puede solicitar la corrección, anulación o captura tardía. El entrenador responsable revisa y decide. Mantener el original, la revisión, el motivo y la autoría. Usar la última versión válida en cálculos futuros.
-- Después de una corrección aprobada, regenerar con los datos vigentes la evaluación existente de esa semana y las evaluaciones posteriores que usaron el registro en su comparación. Actualizar los resultados históricos que dependan de ellas. Conservar las versiones anteriores y marcar como obsoletas las propuestas pendientes afectadas. Los ajustes ya aplicados siguen en el historial. Una reversión se maneja mediante una nueva decisión aprobada.
+- Después de una corrección aprobada, regenerar con los datos vigentes las evaluaciones existentes del atleta en esa semana por su efecto sobre la fatiga, y las posteriores de la rutina corregida por su efecto sobre las comparaciones. Si la evidencia cambia la semana elegible del cierre, actualizar el resultado histórico conservando las versiones anteriores. Las propuestas pendientes afectadas quedan obsoletas y los ajustes ya aplicados siguen en el historial. Una reversión se maneja mediante una nueva decisión aprobada.
 - ADMIN y el TRAINER responsable pueden retirar una rutina. ATHLETE conserva consulta a su historial. El retiro registra fecha y motivo y evita nuevas sesiones sobre esa rutina. Preservar las asignaciones, logs y evaluaciones relacionados. Aplicar la misma protección al retirar una asignación. Eliminar la cascada física en ORM y DDL, y proteger las referencias históricas en la base.
 
 #### 7. Datos existentes y migración

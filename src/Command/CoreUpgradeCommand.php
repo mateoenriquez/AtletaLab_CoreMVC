@@ -4,8 +4,6 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\Service\CoreSchemaUpgrade;
-use App\Service\ExerciseCatalog;
-use App\Service\TrainingStore;
 use Cake\Cache\Cache;
 use Cake\Command\Command;
 use Cake\Console\Arguments;
@@ -31,8 +29,7 @@ final class CoreUpgradeCommand extends Command
 
             return self::CODE_ERROR;
         }
-        (new CoreSchemaUpgrade())->run($db);
-        $added = (new ExerciseCatalog(new TrainingStore($db)))->import();
+        $added = (new CoreSchemaUpgrade())->run($db);
         Cache::clear('_cake_model_');
         $io->success('Esquema de AtletaLab actualizado.');
         $io->out("Ejercicios incorporados: {$added}.");

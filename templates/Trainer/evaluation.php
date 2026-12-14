@@ -16,7 +16,7 @@ $modes = ['increase' => 'Aumento de carga', 'deload' => 'Descarga de siete días
         <thead><tr><th>Ejercicio</th><th>Base</th><th>Propuesta</th><?php if ($canApprove): ?><th>Peso aprobado (kg)</th><?php endif; ?></tr></thead><tbody>
         <?php foreach ($result['adjustments'] as $id => $item): ?>
             <tr><th scope="row"><?= h($item['name']) ?></th><td><?= h(number_format($item['base'] / 100, 2, ',', '.')) ?> kg</td><td><?= h(number_format($item['proposed'] / 100, 2, ',', '.')) ?> kg</td>
-                <?php if ($canApprove): ?><td><input name="weights[<?= (int)$id ?>]" aria-label="Peso aprobado para <?= h($item['name']) ?> en kg" type="number" step="0.01" min="0" max="9999.99" required value="<?= h(\App\Service\PlanService::decimal($item['proposed'])) ?>"></td><?php endif; ?></tr>
+                <?php if ($canApprove): ?><td><input name="weights[<?= (int)$id ?>]" aria-label="Peso aprobado para <?= h($item['name']) ?> en kg" type="number" step="0.01" min="0" max="9999.99" <?= $result['mode'] === 'return' ? 'readonly' : 'required' ?> value="<?= h(\App\Service\PlanService::decimal($item['proposed'])) ?>"></td><?php endif; ?></tr>
         <?php endforeach; ?>
         </tbody></table></div>
     <?php if ($canApprove): ?>
@@ -28,6 +28,7 @@ $modes = ['increase' => 'Aumento de carga', 'deload' => 'Descarga de siete días
         <?= $this->Form->end() ?>
     <?php endif; ?>
 </section>
+<?php endif; ?>
 <?php if ($reviewed || \App\Service\TrainingEngine::signals($result)): ?>
 <section class="workspace-section">
     <h2>Seguimiento del entrenador</h2>
@@ -40,16 +41,7 @@ $modes = ['increase' => 'Aumento de carga', 'deload' => 'Descarga de siete días
     <?php endif; ?>
 </section>
 <?php endif; ?>
-<?php endif; ?>
-<section class="workspace-section"><h2>Plantillas de referencia</h2>
-<?php if ($result['planId']): ?>
-    <?php if ($recommendations === []): ?>
-        <p class="workspace-note"><?= $result['deficient'] || $this->getRequest()->getQuery('templates') === '1' ? 'No hay plantillas del mismo arquetipo y objetivo con datos disponibles.' : 'Consulta plantillas del mismo arquetipo y objetivo.' ?></p>
-        <?php if (!$result['deficient'] && $this->getRequest()->getQuery('templates') !== '1'): ?>
-            <?= $this->Html->link('Buscar plantillas', ['action' => 'evaluation', $evaluation['id'], '?' => ['templates' => '1']], ['class' => 'workspace-button']) ?>
-        <?php endif; ?>
-    <?php else: ?>
-        <?= $this->element('Training/template_list', ['templates' => $recommendations]) ?>
-    <?php endif; ?>
-<?php else: ?><p class="workspace-note">Hace falta un plan publicado para consultar coincidencias.</p><?php endif; ?>
-</section>
+<?= $this->element('Training/evaluation_templates', [
+    'allowTemplateUse' => $allowTemplateUse,
+    'templateUseNote' => 'Estas plantillas corresponden al perfil histórico. Para crear una rutina, consulta las opciones del perfil actual desde la ficha del atleta.',
+]) ?>

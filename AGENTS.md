@@ -3,7 +3,7 @@
 ## Contexto
 
 AtletaLab gestiona rutinas, sesiones por serie y progresión de cargas. TRAINER fija límites y revisa excepciones. El proceso periódico evalúa semanas cerradas y aplica ajustes autorizados. ATHLETE registra y consulta su historial. ADMIN administra y audita.
-PHP ≥8.1, CakePHP 5.2.16, Authentication 3.3.7, MySQL/MariaDB, vistas PHP, JavaScript nativo y Dart Sass 1.108.2.
+PHP ≥8.2, CakePHP 5.2.16, Authentication 3.3.7, MySQL/MariaDB, vistas PHP, JavaScript nativo y Dart Sass 1.108.2.
 
 **Consultar [ARCHITECTURE.md](ARCHITECTURE.md) antes de diseñar funcionalidades, cambiar entidades o permisos y refactorizar módulos críticos.** La sección 8 fija las reglas de PER, fatiga, progresión, historial, IEH y separación de datos sintéticos. Los diagramas previos sirven como referencia de diseño.
 

@@ -166,7 +166,7 @@ final class TrainingDemo
 
         return $this->store->insert('users', [
             'email' => 'demo.' . $email . '@atletalab.test', 'firstName' => $name, 'lastName' => $lastName,
-            'password' => password_hash(bin2hex(random_bytes(30)), PASSWORD_BCRYPT, ['cost' => 12]),
+            'password' => '*',
             'birthDate' => '1998-01-10', 'roleId' => $role, 'archetypeId' => $archetype, 'isDemo' => true,
         ]);
     }

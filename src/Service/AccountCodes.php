@@ -40,9 +40,9 @@ final class AccountCodes
         });
     }
 
-    public function apply(int $userId, string $email, string $purpose, string $selector, string $code, array $fields): bool
+    public function changePassword(int $userId, string $email, string $purpose, string $selector, string $code, string $password): bool
     {
-        return $this->store->db->transactional(function () use ($userId, $email, $purpose, $selector, $code, $fields): int {
+        return $this->store->db->transactional(function () use ($userId, $email, $purpose, $selector, $code, $password): int {
             $user = $this->lockUser($userId);
             $row = $this->row($userId, $purpose);
             if (!$user || $user['email'] !== $email || !$row || !hash_equals($row['selector'], $selector)
@@ -55,13 +55,11 @@ final class AccountCodes
 
                 return 0;
             }
-            if (isset($fields['password'])) {
-                $fields['credentialVersion'] = (int)$user['credentialVersion'] + 1;
-                $this->store->db->delete('account_email_codes', ['userId' => $userId]);
-            } else {
-                $this->store->db->delete('account_email_codes', $key);
-            }
-            $this->store->db->update('users', $fields, ['id' => $userId]);
+            $this->store->db->delete('account_email_codes', ['userId' => $userId]);
+            $this->store->db->update('users', [
+                'password' => password_hash($password, PASSWORD_BCRYPT, ['cost' => 12]),
+                'credentialVersion' => (int)$user['credentialVersion'] + 1,
+            ], ['id' => $userId]);
 
             return 1;
         }) === 1;

@@ -27,8 +27,14 @@ final class EvaluationService
         if ($week >= TrainingCalendar::week($now)) {
             throw new DomainException('La semana debe haber terminado para guardar una evaluación.');
         }
-        $routineId = (int)$routine['id'];
         ['result' => $result, 'evidence' => $evidence] = $this->preview($routine, $week);
+
+        return $this->recordResult($routine, $authorId, $week, $now, $result, $evidence);
+    }
+
+    private function recordResult(array $routine, int $authorId, DateTimeImmutable $week, DateTimeImmutable $now, array $result, array $evidence): array
+    {
+        $routineId = (int)$routine['id'];
         $fingerprint = hash('sha256', TrainingStore::json([$evidence, $result]));
         $weekStart = $week->format('Y-m-d');
         $latest = $this->store->latestEvaluation($routineId, $weekStart);
@@ -42,10 +48,7 @@ final class EvaluationService
             'fingerprint' => $fingerprint, 'recordedAt' => $at, 'result' => TrainingStore::json($result),
         ]);
         if ($latest && (int)$routine['finalEvaluationId'] === (int)$latest['id']) {
-            $this->store->db->update('routines', [
-                'finalEvaluationId' => $id, 'effectivenessScore' => $result['per'],
-                'isBestPractice' => (int)($routine['closeReason'] === 'completed' && $result['success']),
-            ], ['id' => $routineId]);
+            $this->store->db->update('routines', self::closingMetrics($routine['closeReason'], ['id' => $id, 'result' => $result]), ['id' => $routineId]);
         } elseif ($routine['closedAt'] === null && $routine['retiredAt'] === null && $routine['status'] !== 'Completada') {
             $newer = $this->store->one('SELECT id FROM training_evaluations WHERE routineId = ? AND weekStart > ? LIMIT 1', [$routineId, $weekStart]);
             $current = $this->store->latestPlan($routineId);
@@ -69,14 +72,18 @@ final class EvaluationService
         $other = [];
         $weekly = [];
         $evidence = [];
-        foreach ($this->store->sessions((int)$routine['athleteId'], before: $weeklyEnd) as $session) {
+        $sessions = $this->store->sessions(
+            (int)$routine['athleteId'],
+            before: $weeklyEnd,
+            after: $weeklyStart,
+            includeEarlierRoutineId: $routineId,
+        );
+        foreach ($sessions as $session) {
             if ((bool)$session['snapshot']['demo'] !== (bool)$routine['isDemo']) {
                 continue;
             }
             $session['ownRoutine'] = (int)$session['routineId'] === $routineId;
-            if ($session['ownRoutine'] || $session['trainedAt'] >= $weeklyStart) {
-                $evidence[] = (int)$session['revisionId'];
-            }
+            $evidence[] = (int)$session['revisionId'];
             if ((bool)$session['isVoid']) {
                 continue;
             }
@@ -94,16 +101,26 @@ final class EvaluationService
         return compact('result', 'evidence', 'weekly');
     }
 
-    public function recalculate(int $athleteId, int $authorId, DateTimeImmutable $from, DateTimeImmutable $now): void
+    public function recalculate(int $athleteId, int $changedRoutineId, int $authorId, DateTimeImmutable $from, DateTimeImmutable $now): void
     {
+        $fromWeek = TrainingCalendar::week($from);
+        $weekStart = $fromWeek->format('Y-m-d');
         $periods = $this->store->all(
             'SELECT DISTINCT e.routineId, e.weekStart FROM training_evaluations e JOIN routines r ON r.id = e.routineId '
-            . 'WHERE r.athleteId = ? AND e.weekStart >= ? ORDER BY e.weekStart, e.routineId',
-            [$athleteId, TrainingCalendar::week($from)->format('Y-m-d')],
+            . 'WHERE r.athleteId = ? AND (e.weekStart = ? OR (e.routineId = ? AND e.weekStart > ?)) ORDER BY e.weekStart, e.routineId',
+            [$athleteId, $weekStart, $changedRoutineId, $weekStart],
         );
         foreach ($periods as $period) {
             $week = new DateTimeImmutable($period['weekStart'], TrainingCalendar::local());
             $this->record($this->store->routine((int)$period['routineId'], $athleteId), $authorId, $week, $now);
+        }
+        $routine = $this->store->routine($changedRoutineId, $athleteId);
+        if ($routine['closedAt'] !== null) {
+            $cutoff = TrainingCalendar::week(TrainingCalendar::fromUtc($routine['closedAt']));
+            if ($fromWeek < $cutoff) {
+                $final = $this->lastCompleteNormalEvaluation($routine, $authorId, $cutoff, $now);
+                $this->store->db->update('routines', self::closingMetrics($routine['closeReason'], $final), ['id' => $changedRoutineId]);
+            }
         }
     }
 
@@ -157,6 +174,9 @@ final class EvaluationService
                 $cents = TrainingInput::weight($weights[$id] ?? null);
                 if (($result['mode'] === 'increase' && $cents < $base) || ($result['mode'] === 'deload' && $cents >= $base)) {
                     throw new DomainException('Los pesos aprobados deben respetar el sentido del ajuste.');
+                }
+                if ($result['mode'] === 'return' && $cents !== $adjustment['proposed']) {
+                    throw new DomainException('El retorno debe restaurar los pesos previos a la descarga.');
                 }
                 $loads[$id] = $cents;
                 $changed = $changed || $cents !== $base;
@@ -309,35 +329,43 @@ final class EvaluationService
         $this->store->forAthlete((int)$routine['athleteId'], function () use ($routineId, $trainerId, $reason, $now): void {
             $routine = $this->store->routine($routineId, trainerId: $trainerId);
             $this->store->assertOpen($routine);
-            $weeks = [];
-            $before = TrainingCalendar::utc(TrainingCalendar::week($now));
-            foreach ($this->store->sessions((int)$routine['athleteId'], before: $before) as $session) {
-                if ((int)$session['routineId'] === $routineId && !(bool)$session['isVoid']) {
-                    $week = TrainingCalendar::week(TrainingCalendar::fromUtc($session['trainedAt']));
-                    $key = $week->format('Y-m-d');
-                    if ($session['snapshot']['phase'] === 'deload') {
-                        $weeks[$key] = null;
-                    } elseif (!array_key_exists($key, $weeks)) {
-                        $weeks[$key] = $week;
-                    }
-                }
-            }
-            $week = array_filter($weeks) === [] ? null : end($weeks);
-            if ($week === null) {
-                foreach (array_reverse($weeks) as $candidate) {
-                    if ($candidate !== null) {
-                        $week = $candidate;
-                        break;
-                    }
-                }
-            }
-            $final = $week ? $this->record($routine, $trainerId, $week, $now) : null;
+            $final = $this->lastCompleteNormalEvaluation($routine, $trainerId, TrainingCalendar::week($now), $now);
             $this->store->db->update('routines', [
-                'closeReason' => $reason, 'closedAt' => TrainingCalendar::utc($now), 'finalEvaluationId' => $final['id'] ?? null,
+                'closeReason' => $reason, 'closedAt' => TrainingCalendar::utc($now),
                 'status' => $reason === 'completed' ? 'Completada' : $routine['status'],
-                'effectivenessScore' => $final['result']['per'] ?? null,
-                'isBestPractice' => (int)($reason === 'completed' && ($final['result']['success'] ?? false)),
-            ], ['id' => $routineId]);
+            ] + self::closingMetrics($reason, $final), ['id' => $routineId]);
         });
+    }
+
+    private function lastCompleteNormalEvaluation(array $routine, int $authorId, DateTimeImmutable $cutoff, DateTimeImmutable $now): ?array
+    {
+        $seen = [];
+        $sessions = $this->store->sessions((int)$routine['athleteId'], before: TrainingCalendar::utc($cutoff), routineId: (int)$routine['id']);
+        foreach (array_reverse($sessions) as $session) {
+            $week = TrainingCalendar::week(TrainingCalendar::fromUtc($session['trainedAt']));
+            $key = $week->format('Y-m-d');
+            if ($session['isVoid'] || $session['snapshot']['phase'] !== 'normal' || isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            ['result' => $result, 'evidence' => $evidence] = $this->preview($routine, $week);
+            if (TrainingEngine::isCompleteNormalWeek($result)) {
+                return $this->recordResult($routine, $authorId, $week, $now, $result, $evidence);
+            }
+        }
+
+        return null;
+    }
+
+    private static function closingMetrics(?string $reason, ?array $final): array
+    {
+        $bestPractice = $reason === 'completed' && ($final['result']['success'] ?? false)
+            && TrainingEngine::isCompleteNormalWeek($final['result']);
+
+        return [
+            'finalEvaluationId' => $final['id'] ?? null,
+            'effectivenessScore' => $final['result']['per'] ?? null,
+            'isBestPractice' => (int)$bestPractice,
+        ];
     }
 }

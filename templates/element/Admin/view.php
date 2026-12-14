@@ -1,6 +1,6 @@
 <?php $this->assign('title', 'Detalle de ' . $resource['singular']); ?>
 <div class="breadcrumb"><?= $this->Html->link($resource['title'], ['action' => 'index']) ?><span>/</span>Detalle</div>
-<div class="page-heading"><div><div class="eyebrow">FICHA DEL REGISTRO</div><h1><?= h($record->get('title') ?? $record->get('name') ?? $record->get('displayName') ?? ucfirst($resource['singular'])) ?></h1><p><?= h($resource['description']) ?></p></div><div class="heading-actions"><?php if ($canEdit || isset($editUrl)): ?><?= $this->Html->link('Editar ' . $resource['singular'], $editUrl ?? ['action' => 'edit', $record->id], ['class' => 'button button-primary']) ?><?php endif; ?><?= $this->Html->link('Volver al listado', ['action' => 'index'], ['class' => 'button button-secondary']) ?></div></div>
+<div class="page-heading"><div><h1><?= h($record->get('title') ?? $record->get('name') ?? $record->get('displayName') ?? ucfirst($resource['singular'])) ?></h1><p><?= h($resource['description']) ?></p></div><?php if ($canEdit || isset($editUrl)): ?><div class="heading-actions"><?= $this->Html->link('Editar ' . $resource['singular'], $editUrl ?? ['action' => 'edit', $record->id], ['class' => 'button button-primary']) ?></div><?php endif; ?></div>
 <section class="card detail-card"><h2>Información de <?= h($resource['singular']) ?></h2><dl class="detail-grid">
     <?php foreach ($resource['fields'] as $field => $meta): ?>
         <?php if ($field === 'password' || !empty($meta['transient'])) { continue; } ?>
@@ -17,8 +17,9 @@
     </section><?php endif; ?>
 <?php endif; ?>
 <?php if ($resourceController === 'Routines' && $items): ?><?= $this->element('Training/routine_exercises') ?><?php endif; ?>
-<?php if ($resourceController === 'Routines'): ?><div class="related-shortcut card"><div><h2>Ejercicios y respuesta al entrenamiento</h2><p>Consulta las asignaciones de esta rutina y sus registros de esfuerzo.</p></div><?= $this->Html->link('Ver ejercicios de rutina', ['controller' => 'RoutineExercises', 'action' => 'index', '?' => ['routineId' => $record->id]], ['class' => 'button button-secondary']) ?></div><?php endif ?>
+<?php if ($resourceController === 'Routines'): ?><div class="related-shortcut card"><div><h2>Asignaciones de la rutina</h2><p>Consulta las prescripciones y las asignaciones que ya se retiraron.</p></div><?= $this->Html->link('Ver asignaciones', ['controller' => 'RoutineExercises', 'action' => 'index', '?' => ['routineId' => $record->id]], ['class' => 'button button-secondary']) ?></div><?php endif ?>
 <?php if ($resourceController === 'Users' && $record->role?->code === 'ATHLETE'): ?><div class="related-shortcut card"><?= $this->Html->link('Asignar entrenador o consultar historial', ['controller' => 'TrainingAdmin', 'action' => 'athlete', $record->id], ['class' => 'button button-secondary']) ?></div><?php endif; ?>
+<?php if ($resourceController === 'WorkoutLogs' && $record->routine_exercise?->routine?->athleteId): ?><div class="related-shortcut card"><?= $this->Html->link('Seguimiento del atleta', ['controller' => 'TrainingAdmin', 'action' => 'athlete', $record->routine_exercise->routine->athleteId], ['class' => 'button button-secondary']) ?></div><?php endif; ?>
 <?php if ($record->get('retiredAt')): ?><p class="workspace-note">Registro retirado. El historial se conserva.</p><?php endif; ?>
 <?php if ($canDelete && !$record->get('retiredAt')): ?>
 <?php $actionLabel = $canEdit ? 'Eliminar' : 'Retirar'; ?>

@@ -4,7 +4,7 @@
     <?php if ($canEdit || isset($createUrl)): ?><?= $this->Html->link('Crear ' . $resource['singular'], $createUrl ?? ['action' => 'add'], ['class' => 'button button-primary']) ?><?php endif; ?>
 </div>
 <section class="card table-card">
-    <div class="table-toolbar"><div><h2>Todos los registros</h2><span class="muted"><?= h($this->Paginator->counter('{{count}} registros en total')) ?></span></div>
+    <div class="table-toolbar"><div><span class="muted"><?= h($this->Paginator->counter('{{count}} registros en total')) ?></span></div>
         <?php if ($resource['search']): ?>
         <?= $this->Form->create(null, ['type' => 'get', 'novalidate' => true, 'class' => 'search-form', 'url' => ['action' => 'index']]) ?>
             <?php foreach ($fixedIndexFilters ?? [] as $field => $value): ?>
@@ -43,7 +43,7 @@
                 </div></td>
             </tr>
         <?php endforeach ?>
-        <?php if (count($records) === 0): ?><tr><td colspan="<?= count($resource['index']) + 1 ?>"><div class="empty-state"><strong>No hay registros para mostrar</strong><?php if ($search !== ''): ?><p>Prueba con otro término de búsqueda.</p><?php endif; ?><?php if ($canEdit || isset($createUrl)): ?><?= $this->Html->link('Crear ' . $resource['singular'], $createUrl ?? ['action' => 'add'], ['class' => 'button button-secondary']) ?><?php endif; ?></div></td></tr><?php endif ?>
+        <?php if (count($records) === 0): ?><tr><td colspan="<?= count($resource['index']) + 1 ?>"><div class="empty-state"><strong>No hay registros para mostrar</strong><?php if ($search !== ''): ?><p>Prueba con otro término de búsqueda.</p><?php endif; ?></div></td></tr><?php endif ?>
         </tbody>
     </table></div>
     <div class="table-footer"><span class="muted"><?= h($this->Paginator->counter('Página {{page}} de {{pages}}')) ?></span>

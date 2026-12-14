@@ -16,14 +16,18 @@ final class TrainingEngine
             $comparable = $comparable && $set['weight'] === $prescription['weight'];
             $credited += min($prescription['reps'], $set['reps']);
         }
+        $completed = array_filter($sets, static fn(array $set): bool => $set['reps'] > 0);
+        $sameLoad = array_filter($completed, static fn(array $set): bool => $set['weight'] === $prescription['weight']);
 
         return [
             'comparable' => $comparable,
             'per' => $comparable ? 100 * $credited / ($prescription['sets'] * $prescription['reps']) : null,
             'reps' => array_sum(array_column($sets, 'reps')),
-            'sets' => count($sets),
+            'sets' => count($completed),
+            'comparableReps' => array_sum(array_column($sameLoad, 'reps')),
+            'comparableSets' => count($sameLoad),
             'rpe' => $entry['rpe'],
-            'fatigue' => $entry['rpe'] * count($sets) * $prescription['coefficient'],
+            'fatigue' => $entry['rpe'] * count($completed) * $prescription['coefficient'],
             'tonnage' => array_sum(array_map(static fn(array $set): int => $set['weight'] * $set['reps'], $sets)) / 100,
         ];
     }
@@ -54,6 +58,7 @@ final class TrainingEngine
         $templates = [];
         $startPlan = null;
         $plan = null;
+        $includesDeload = false;
         foreach ($versions as $index => $version) {
             if ($version['effectiveAt'] >= $end) {
                 break;
@@ -68,6 +73,7 @@ final class TrainingEngine
             }
             $startPlan ??= $version;
             $plan = $version;
+            $includesDeload = $includesDeload || $version['snapshot']['phase'] === 'deload';
             $templates[] = ($version['snapshot']['templateCompatible'] ?? false) ? $version['snapshot']['templateId'] : null;
         }
         $load = array_fill_keys(['routine', 'other'], ['sessions' => 0, 'fatigue' => 0.0, 'tonnage' => 0.0]);
@@ -84,7 +90,7 @@ final class TrainingEngine
         $fatigue = 0.0;
         $tonnage = 0.0;
         foreach ([...$sessions, ...$otherSessions] as $session) {
-            if ($session['trainedAt'] >= $end) {
+            if (!empty($session['isVoid']) || $session['trainedAt'] >= $end) {
                 continue;
             }
             $inside = $session['trainedAt'] >= $start;
@@ -143,8 +149,9 @@ final class TrainingEngine
                 $trend = 'fatigue';
             }
             if ($trend === 'increase') {
-                if ($latest['weight'] > 0) {
-                    $adjustments[$id] = $this->adjustment($latest, 1 + $rules['incPercentage'] / 100);
+                $proposal = $this->adjustment($latest, 1 + $rules['incPercentage'] / 100);
+                if ($proposal['proposed'] > $proposal['base']) {
+                    $adjustments[$id] = $proposal;
                 } else {
                     $trend = 'manual';
                 }
@@ -158,14 +165,15 @@ final class TrainingEngine
         }
 
         $mode = $adjustments === [] ? null : 'increase';
-        if ($snapshot['phase'] === 'normal' && $alert && $this->priorProgress($history, $week)) {
+        if ($snapshot['phase'] === 'normal' && $alert && $this->priorProgress($versions, $history, $week)) {
             foreach ($snapshot['items'] as $id => $prescription) {
-                if ($prescription['weight'] > 0) {
-                    $adjustments[$id] = $this->adjustment($prescription, 1 - $rules['deloadPercentage'] / 100);
+                $proposal = $this->adjustment($prescription, 1 - $rules['deloadPercentage'] / 100);
+                if ($proposal['proposed'] < $proposal['base']) {
+                    $adjustments[$id] = $proposal;
                 }
             }
             $mode = $adjustments === [] ? null : 'deload';
-        } elseif ($snapshot['phase'] === 'deload' && $snapshot['deloadUntil'] <= $end) {
+        } elseif ($snapshot['phase'] === 'deload' && isset($snapshot['deloadUntil']) && $snapshot['deloadUntil'] <= $end) {
             $adjustments = $this->returnAdjustments($snapshot);
             $mode = $adjustments === [] ? null : 'return';
         }
@@ -181,7 +189,13 @@ final class TrainingEngine
             'planId' => (int)$plan['id'], 'mode' => $mode, 'adjustments' => $adjustments, 'items' => $items,
             'load' => $load, 'fatigueThreshold' => $threshold,
             'templateId' => count(array_unique($templates)) === 1 ? $templates[0] : null,
-        ];
+        ] + ($includesDeload && $snapshot['phase'] === 'normal' ? ['includesDeload' => true] : []);
+    }
+
+    public static function isCompleteNormalWeek(array $result): bool
+    {
+        return $result['phase'] === 'normal' && empty($result['includesDeload'])
+            && $result['per'] !== null && $result['covered'] === $result['expected'];
     }
 
     public static function signals(array $result): array
@@ -289,16 +303,25 @@ final class TrainingEngine
         return $newest['rpe'] > $rules['rpeLimit'] || $newest['rpe'] >= 9.5 ? 'effort' : 'maintain';
     }
 
-    private function priorProgress(array $history, DateTimeImmutable $week): bool
+    private function priorProgress(array $versions, array $history, DateTimeImmutable $week): bool
     {
         $latestWeek = TrainingCalendar::utc($week->modify('-7 days'));
         $earlierWeek = TrainingCalendar::utc($week->modify('-14 days'));
         $end = TrainingCalendar::utc($week);
+        foreach ($versions as $index => $version) {
+            if ($version['effectiveAt'] >= $end) {
+                break;
+            }
+            if ($version['snapshot']['phase'] === 'deload'
+                && max($earlierWeek, $version['effectiveAt']) < min($end, $versions[$index + 1]['effectiveAt'] ?? $end)) {
+                return false;
+            }
+        }
         foreach ($history as $observations) {
             $earlier = null;
             $latest = null;
             foreach ($observations as $row) {
-                if ($row['phase'] !== 'normal' || !$row['comparable'] || $row['date'] < $earlierWeek || $row['date'] >= $end) {
+                if ($row['phase'] !== 'normal' || $row['date'] < $earlierWeek || $row['date'] >= $end) {
                     continue;
                 }
                 if ($row['date'] < $latestWeek) {
@@ -307,7 +330,8 @@ final class TrainingEngine
                     $latest = $row;
                 }
             }
-            if ($earlier === null || $latest === null || $earlier['targetSets'] !== $latest['targetSets'] || $earlier['targetReps'] !== $latest['targetReps']) {
+            if ($earlier === null || $latest === null || !$earlier['comparable'] || !$latest['comparable']
+                || $earlier['targetSets'] !== $latest['targetSets'] || $earlier['targetReps'] !== $latest['targetReps']) {
                 continue;
             }
             if ($this->progressAtSameLoad($earlier, $latest, false)
@@ -321,9 +345,9 @@ final class TrainingEngine
 
     private function progressAtSameLoad(array $earlier, array $later, bool $includeEffortDrop): bool
     {
-        return $earlier['weight'] === $later['weight'] && $earlier['sets'] === $later['sets']
-            && (($later['reps'] > $earlier['reps'] && $later['rpe'] <= $earlier['rpe'])
-                || ($includeEffortDrop && $later['reps'] === $earlier['reps'] && $later['rpe'] <= $earlier['rpe'] - 0.5));
+        return $earlier['weight'] === $later['weight'] && $earlier['comparableSets'] === $later['comparableSets']
+            && (($later['comparableReps'] > $earlier['comparableReps'] && $later['rpe'] <= $earlier['rpe'])
+                || ($includeEffortDrop && $later['comparableReps'] === $earlier['comparableReps'] && $later['rpe'] <= $earlier['rpe'] - 0.5));
     }
 
     private function adjustment(array $prescription, float $factor, ?int $target = null): array

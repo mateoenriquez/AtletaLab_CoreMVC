@@ -137,7 +137,7 @@ final class SessionService
                 'status' => $status, 'reviewedBy' => $trainerId, 'resolvedAt' => TrainingCalendar::utc($now), 'sessionId' => $sessionId,
             ], ['id' => $requestId]);
             if ($status === 'applied') {
-                (new EvaluationService($this->store))->recalculate($athleteId, $trainerId, $trained, $now);
+                (new EvaluationService($this->store))->recalculate($athleteId, (int)$request['routineId'], $trainerId, $trained, $now);
             }
 
             return $status;

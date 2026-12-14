@@ -17,11 +17,15 @@ final class TestDatabase
             throw new \RuntimeException('La suite requiere exclusivamente SQLite en memoria.');
         }
         TableRegistry::getTableLocator()->clear();
-        $connection->execute('PRAGMA foreign_keys = ON');
-        foreach (['training_attention', 'training_approvals', 'training_evaluations', 'training_corrections', 'training_revisions', 'training_sessions',
-            'program_versions', 'program_drafts', 'program_templates', 'responsibility_events', 'trainer_responsibilities', 'workout_logs',
-            'routine_exercises', 'routines', 'account_email_codes', 'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
-            $connection->execute('DROP TABLE IF EXISTS ' . $table);
+        $connection->execute('PRAGMA foreign_keys = OFF');
+        try {
+            foreach (['training_attention', 'training_approvals', 'training_evaluations', 'training_corrections', 'training_revisions', 'training_sessions',
+                'program_versions', 'program_drafts', 'program_templates', 'responsibility_events', 'trainer_responsibilities', 'workout_logs',
+                'routine_exercises', 'routines', 'account_email_codes', 'account_avatar_photos', 'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
+                $connection->execute('DROP TABLE IF EXISTS ' . $table);
+            }
+        } finally {
+            $connection->execute('PRAGMA foreign_keys = ON');
         }
         foreach (explode(';', file_get_contents(TESTS . 'schema.sql')) as $statement) {
             if (trim($statement) !== '') {

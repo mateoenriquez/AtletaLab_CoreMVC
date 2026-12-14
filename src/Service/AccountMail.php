@@ -10,6 +10,8 @@ use RuntimeException;
 
 final class AccountMail
 {
+    private const ALWAYSDATA_MODE = 'alwaysdata';
+
     public static function mode(): string
     {
         $mode = Configure::read('AtletaLab.mail.mode', 'auto');
@@ -18,7 +20,7 @@ final class AccountMail
             return 'local';
         }
 
-        return $mode === 'smtp' ? 'smtp' : 'disabled';
+        return in_array($mode, ['smtp', self::ALWAYSDATA_MODE], true) ? 'smtp' : 'disabled';
     }
 
     public static function send(string $email, string $purpose, string $code, int $expiresAt): void
@@ -39,19 +41,32 @@ final class AccountMail
 
             return;
         }
-        $settings = Configure::read('AtletaLab.mail');
-        if ($mode !== 'smtp' || !$settings['host'] || !$settings['username'] || !$settings['password'] || !filter_var($settings['from'], FILTER_VALIDATE_EMAIL)) {
+        $settings = Configure::read('AtletaLab.mail', []);
+        $host = $settings['host'] ?? '';
+        $from = $settings['from'] ?? '';
+        $alwaysdata = ($settings['mode'] ?? null) === self::ALWAYSDATA_MODE;
+        if ($mode !== 'smtp' || !is_string($host) || $host === '' || !filter_var($from, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('El remitente no está configurado.');
         }
-        $port = (int)$settings['port'];
+        if ($alwaysdata && !preg_match('/\Asmtp-[a-z0-9](?:[a-z0-9-]{0,56}[a-z0-9])?\.alwaysdata\.net\z/i', $host)) {
+            throw new RuntimeException('Configura el servidor de correo smtp-NOMBRE.alwaysdata.net.');
+        }
+        if (!$alwaysdata && (empty($settings['username']) || empty($settings['password']))) {
+            throw new RuntimeException('El remitente no está configurado.');
+        }
+        $port = (int)($settings['port'] ?? 0);
         if (!in_array($port, [465, 587], true)) {
             throw new RuntimeException('El puerto de envío debe ser 465 o 587.');
         }
-        $transport = new SmtpTransport([
-            'host' => ($port === 465 ? 'ssl://' : '') . $settings['host'], 'port' => $port, 'tls' => $port === 587,
-            'username' => $settings['username'], 'password' => $settings['password'], 'timeout' => 8,
-        ]);
-        (new Mailer())->setTransport($transport)->setFrom([$settings['from'] => 'AtletaLab'])->setTo($email)->setSubject($subject)->deliver($body);
+        $transportOptions = [
+            'host' => ($port === 465 ? 'ssl://' : '') . $host, 'port' => $port, 'tls' => $port === 587, 'timeout' => 8,
+        ];
+        if ($alwaysdata) {
+            $transportOptions['context'] = ['ssl' => ['verify_peer' => true, 'verify_peer_name' => true]];
+        } else {
+            $transportOptions += ['username' => $settings['username'], 'password' => $settings['password']];
+        }
+        (new Mailer())->setTransport(new SmtpTransport($transportOptions))->setFrom([$from => 'AtletaLab'])->setTo($email)->setSubject($subject)->deliver($body);
     }
 
     public static function messagePath(string $email, string $purpose): string

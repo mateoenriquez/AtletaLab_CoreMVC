@@ -11,6 +11,7 @@ return static function (RouteBuilder $routes): void {
         $routes->connect('/users/login', ['controller' => 'Users', 'action' => 'login'])->setMethods(['GET', 'POST']);
         $routes->connect('/users/logout', ['controller' => 'Users', 'action' => 'logout'])->setMethods(['POST']);
         $routes->connect('/mi-cuenta', ['controller' => 'Account', 'action' => 'index'])->setMethods(['GET', 'POST']);
+        $routes->connect('/mi-cuenta/foto', ['controller' => 'Account', 'action' => 'photo'])->setMethods(['GET']);
         $routes->connect('/recuperar-acceso', ['controller' => 'Account', 'action' => 'recover'])->setMethods(['GET', 'POST']);
         foreach ([
             'Trainer' => [

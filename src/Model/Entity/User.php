@@ -9,7 +9,7 @@ use Cake\ORM\Entity;
 class User extends Entity
 {
     protected array $_accessible = ['email' => true, 'firstName' => true, 'lastName' => true, 'password' => true, 'birthDate' => true, 'roleId' => true, 'archetypeId' => true];
-    protected array $_hidden = ['password'];
+    protected array $_hidden = ['password', 'avatarPhotoVersion'];
     protected array $_virtual = ['displayName'];
 
     protected function _setPassword(string $password): string

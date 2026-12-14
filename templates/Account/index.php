@@ -1,5 +1,9 @@
-<?php $this->assign('title', 'Mi cuenta'); ?>
-<header class="workspace-heading"><div><h1>Mi cuenta</h1><p>Personaliza tu avatar y protege tu acceso.</p></div></header>
+<?php
+use App\Service\ProfilePhoto;
+
+$this->assign('title', 'Mi cuenta');
+?>
+<header class="workspace-heading"><div><h1>Mi cuenta</h1><p>Personaliza tu foto de perfil y protege tu acceso.</p></div></header>
 <div class="account-settings">
     <section class="account-settings__section" aria-labelledby="identity-title">
         <h2 id="identity-title">Datos de la cuenta</h2>
@@ -16,13 +20,35 @@
         <?= $this->Form->end() ?>
     </section>
     <section class="account-settings__section" aria-labelledby="avatar-title">
-        <h2 id="avatar-title">Avatar</h2>
-        <?= $this->Form->create(null, ['class' => 'workspace-inline']) ?>
-        <?= $this->Form->hidden('intent', ['value' => 'avatar']) ?>
-        <?= $this->Form->control('avatarInitial', ['label' => 'Iniciales personalizadas', 'maxlength' => 2, 'value' => $currentUser->avatarInitial, 'placeholder' => mb_strtoupper(mb_substr($currentUser->firstName, 0, 1))]) ?>
-        <?= $this->Form->button('Guardar avatar', ['class' => 'workspace-button']) ?>
-        <?= $this->Form->end() ?>
-        <p class="account-settings__hint">Deja el campo vacío para usar la inicial de tu nombre.</p>
+        <h2 id="avatar-title">Foto de perfil</h2>
+        <div class="account-settings__photo">
+            <?= $this->element('App/avatar', ['preview' => true]) ?>
+            <div class="account-settings__photo-options">
+                <?php if ($photoFormats): ?>
+                    <?= $this->Form->create(null, ['type' => 'file', 'class' => 'account-settings__photo-form']) ?>
+                    <?= $this->Form->hidden('intent', ['value' => 'uploadPhoto']) ?>
+                    <?= $this->Form->control('profilePhoto', [
+                        'type' => 'file', 'label' => 'Elegir imagen', 'accept' => implode(',', array_keys($photoFormats)),
+                        'aria-describedby' => 'avatar-requirements', 'required' => true,
+                    ]) ?>
+                    <p class="account-settings__hint" id="avatar-requirements">
+                        <?= h(implode(', ', $photoFormats)) ?> de hasta <?= ProfilePhoto::MAX_BYTES / 1048576 ?> MiB. Cada lado debe medir entre <?= ProfilePhoto::MIN_SIDE ?> y <?= ProfilePhoto::MAX_SIDE ?> px. La imagen se recorta al centro.
+                    </p>
+                    <?= $this->Form->button('Guardar foto', ['class' => 'workspace-button workspace-button--primary']) ?>
+                    <?= $this->Form->end() ?>
+                <?php else: ?>
+                    <p class="account-settings__hint">Esta instalación requiere GD con soporte PNG para habilitar la carga de fotos.</p>
+                <?php endif; ?>
+                <?php if ($currentUser->get('avatarPhotoVersion') !== null): ?>
+                    <?= $this->Form->create(null, ['class' => 'inline-form']) ?>
+                    <?= $this->Form->hidden('intent', ['value' => 'removePhoto']) ?>
+                    <?= $this->Form->button('Quitar foto', ['class' => 'workspace-button']) ?>
+                    <?= $this->Form->end() ?>
+                <?php else: ?>
+                    <p class="account-settings__hint">Por defecto, se muestra la inicial de tu nombre.</p>
+                <?php endif; ?>
+            </div>
+        </div>
     </section>
     <section class="account-settings__section account-settings__section--access" aria-labelledby="credentials-title">
         <h2 id="credentials-title">Cambiar contraseña</h2>

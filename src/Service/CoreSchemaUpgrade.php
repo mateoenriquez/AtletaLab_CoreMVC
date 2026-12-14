@@ -9,26 +9,89 @@ use RuntimeException;
 
 final class CoreSchemaUpgrade
 {
-    public function run(Connection $db): void
+    public function run(Connection $db): int
     {
         if (!$db->getDriver() instanceof Mysql) {
             throw new RuntimeException('La actualización requiere MySQL o MariaDB.');
         }
-        $database = (string)$db->execute('SELECT DATABASE() AS db')->fetch('assoc')['db'];
-        $lockName = 'atletalab-core-' . substr(hash('sha256', $database), 0, 24);
-        if ((int)$db->execute('SELECT GET_LOCK(?, 10) AS acquired', [$lockName])->fetch('assoc')['acquired'] !== 1) {
-            throw new RuntimeException('Hay otra actualización de AtletaLab en curso.');
-        }
-        try {
+        $store = new TrainingStore($db);
+
+        return $store->withMaintenanceLock(function () use ($db, $store): int {
             $this->upgrade($db);
             $this->upgradeAccounts($db);
+            $this->upgradeAvatarPhoto($db);
             $this->upgradeAutomation($db);
             if ($db->execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'routines' AND COLUMN_NAME = 'trainerId' AND IS_NULLABLE = 'NO'")->fetch('assoc')) {
                 $db->execute('ALTER TABLE routines MODIFY trainerId INT NULL');
             }
-        } finally {
-            $db->execute('SELECT RELEASE_LOCK(?)', [$lockName]);
+            $this->upgradeQueryIndexes($db);
+            $this->labelSeedData($db);
+
+            return (new ExerciseCatalog($store))->import();
+        });
+    }
+
+    private function upgradeQueryIndexes(Connection $db): void
+    {
+        $version = '2026-12-training-query-indexes';
+        if ($db->execute('SELECT version FROM schema_changes WHERE version = ?', [$version])->fetch('assoc')) {
+            return;
         }
+        foreach ([
+            ['program_versions', 'idx_program_versions_effective', 'routineId, effectiveAt, versionNo'],
+            ['training_sessions', 'idx_training_sessions_athlete_date', 'athleteId, trainedAt, id'],
+            ['training_corrections', 'idx_training_corrections_athlete_status', 'athleteId, status'],
+        ] as [$table, $index, $columns]) {
+            if (!$db->execute(
+                'SELECT 1 FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+                [$table, $index],
+            )->fetch('assoc')) {
+                $db->execute("CREATE INDEX `{$index}` ON `{$table}` ({$columns})");
+            }
+        }
+        $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
+    }
+
+    private function labelSeedData(Connection $db): void
+    {
+        $version = '2026-12-seed-provenance';
+        if ($db->execute('SELECT version FROM schema_changes WHERE version = ?', [$version])->fetch('assoc')) {
+            return;
+        }
+        $db->transactional(function () use ($db, $version): void {
+            foreach ([
+                ['valeria', 'Valeria', 'Torres', '1992-08-10', 'TRAINER', null],
+                ['andres', 'Andrés', 'Vega', '1988-03-22', 'TRAINER', null],
+                ['lucia', 'Lucía', 'Mendoza', '2001-04-18', 'ATHLETE', 'RUT_INICIAL_A'],
+                ['mateo', 'Mateo', 'Salazar', '1998-11-06', 'ATHLETE', 'RUT_DESCARGA_B'],
+                ['camila', 'Camila', 'Ríos', '1996-02-29', 'ATHLETE', 'RUT_HISTORICA_C'],
+                ['daniel', 'Daniel', 'Paredes', '2002-07-12', 'ATHLETE', 'RUT_REVISION_D'],
+            ] as [$alias, $firstName, $lastName, $birthDate, $role, $routine]) {
+                $user = $db->execute(
+                    'SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId '
+                    . 'WHERE u.email = ? AND u.firstName = ? AND u.lastName = ? AND u.birthDate = ? AND r.code = ?',
+                    [$alias . '@atletalab.test', $firstName, $lastName, $birthDate, $role],
+                )->fetch('assoc');
+                if (!$user) {
+                    continue;
+                }
+                if ($routine !== null) {
+                    $db->execute(
+                        'UPDATE routines r SET r.isDemo = 1, r.updatedAt = r.updatedAt '
+                        . 'WHERE r.code = ? AND r.athleteId = ? AND r.isDemo = 0 '
+                        . 'AND NOT EXISTS (SELECT 1 FROM program_versions p WHERE p.routineId = r.id)',
+                        [$routine, $user['id']],
+                    );
+                }
+                $db->execute(
+                    'UPDATE users u SET u.isDemo = 1, u.updatedAt = u.updatedAt '
+                    . 'WHERE u.id = ? AND u.isDemo = 0 '
+                    . 'AND NOT EXISTS (SELECT 1 FROM routines r WHERE r.athleteId = u.id AND r.isDemo = 0)',
+                    [$user['id']],
+                );
+            }
+            $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
+        });
     }
 
     private function upgradeAutomation(Connection $db): void
@@ -73,6 +136,26 @@ final class CoreSchemaUpgrade
         $schema = file_get_contents(CONFIG . 'schema' . DS . 'atletalab.sql');
         if (!preg_match('/-- BEGIN ACCOUNT TABLES\R(.*?)-- END ACCOUNT TABLES/s', $schema, $matches)) {
             throw new RuntimeException('No se encontró el esquema de cuenta.');
+        }
+        $db->execute(rtrim(trim($matches[1]), ';'));
+        $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
+    }
+
+    private function upgradeAvatarPhoto(Connection $db): void
+    {
+        $version = '2026-12-account-avatar-photo';
+        if ($db->execute('SELECT version FROM schema_changes WHERE version = ?', [$version])->fetch('assoc')) {
+            return;
+        }
+        if (!$db->execute(
+            'SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+            ['users', 'avatarPhotoVersion'],
+        )->fetch('assoc')) {
+            $db->execute('ALTER TABLE users ADD COLUMN avatarPhotoVersion CHAR(32) NULL');
+        }
+        $schema = file_get_contents(CONFIG . 'schema' . DS . 'atletalab.sql');
+        if (!preg_match('/-- BEGIN AVATAR TABLE\R(.*?)-- END AVATAR TABLE/s', $schema, $matches)) {
+            throw new RuntimeException('No se encontró el esquema de fotos de perfil.');
         }
         $db->execute(rtrim(trim($matches[1]), ';'));
         $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
@@ -133,7 +216,8 @@ final class CoreSchemaUpgrade
             if (!$existing) {
                 $db->execute("ALTER TABLE `{$table}` {$add}");
             } elseif ($existing['DELETE_RULE'] === 'CASCADE') {
-                $db->execute("ALTER TABLE `{$table}` DROP FOREIGN KEY `{$constraint}`, {$add}");
+                $existingName = $existing['CONSTRAINT_NAME'];
+                $db->execute("ALTER TABLE `{$table}` DROP FOREIGN KEY `{$existingName}`, {$add}");
             }
         }
         $db->transactional(function () use ($db): void {

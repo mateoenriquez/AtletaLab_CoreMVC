@@ -10,6 +10,7 @@ use Cake\Command\Command;
 use Cake\Console\Arguments;
 use Cake\Console\ConsoleIo;
 use Cake\Console\ConsoleOptionParser;
+use Cake\Log\Log;
 use Throwable;
 
 final class CoreTickCommand extends Command
@@ -24,25 +25,33 @@ final class CoreTickCommand extends Command
 
     public function execute(Arguments $args, ConsoleIo $io): int
     {
-        $store = new TrainingStore();
-        if ($store->one('SELECT DATABASE() AS db')['db'] !== $args->getArgument('database')) {
-            $io->err('La base indicada debe coincidir con la conexión configurada.');
-
-            return self::CODE_ERROR;
-        }
         $now = TrainingCalendar::now();
         $week = TrainingCalendar::weekInput(null, $now);
+        $weekStart = $week->format('Y-m-d');
+        try {
+            $store = new TrainingStore();
+            if (($store->one('SELECT DATABASE() AS db')['db'] ?? null) !== $args->getArgument('database')) {
+                $io->err('La base indicada debe coincidir con la conexión configurada.');
+
+                return self::CODE_ERROR;
+            }
+            $routines = $store->all(
+                'SELECT r.id, tr.trainerId FROM routines r JOIN trainer_responsibilities tr ON tr.athleteId = r.athleteId '
+                . 'JOIN users u ON u.id = tr.trainerId JOIN roles ro ON ro.id = u.roleId '
+                . 'WHERE ro.code = ? AND r.retiredAt IS NULL AND r.closedAt IS NULL AND r.status <> ? '
+                . ($args->getOption('include-demo') ? '' : 'AND r.isDemo = 0 ')
+                . 'AND EXISTS (SELECT id FROM program_versions p WHERE p.routineId = r.id) ORDER BY r.athleteId, r.id',
+                ['TRAINER', 'Completada'],
+            );
+        } catch (Throwable $error) {
+            Log::error(sprintf('core_tick: semana %s, preparación fallida (%s).', $weekStart, $error::class));
+            $io->err('No se pudo preparar la evaluación periódica. Consulta logs/error.log.');
+            return self::CODE_ERROR;
+        }
+
         $service = new EvaluationService($store);
         $totals = ['evaluated' => 0, 'increased' => 0, 'returned' => 0];
         $errors = 0;
-        $routines = $store->all(
-            'SELECT r.id, tr.trainerId FROM routines r JOIN trainer_responsibilities tr ON tr.athleteId = r.athleteId '
-            . 'JOIN users u ON u.id = tr.trainerId JOIN roles ro ON ro.id = u.roleId '
-            . 'WHERE ro.code = ? AND r.retiredAt IS NULL AND r.closedAt IS NULL AND r.status <> ? '
-            . ($args->getOption('include-demo') ? '' : 'AND r.isDemo = 0 ')
-            . 'AND EXISTS (SELECT id FROM program_versions p WHERE p.routineId = r.id) ORDER BY r.athleteId, r.id',
-            ['TRAINER', 'Completada'],
-        );
         foreach ($routines as $routine) {
             try {
                 foreach ($service->process((int)$routine['id'], (int)$routine['trainerId'], $week, $now) as $key => $applied) {
@@ -50,12 +59,13 @@ final class CoreTickCommand extends Command
                 }
             } catch (Throwable $error) {
                 $errors++;
-                $io->err(sprintf('Rutina %d: %s', $routine['id'], $error->getMessage()));
+                Log::error(sprintf('core_tick: semana %s, rutina %d fallida (%s).', $weekStart, $routine['id'], $error::class));
+                $io->err(sprintf('No se pudo procesar la rutina %d. Consulta logs/error.log.', $routine['id']));
             }
         }
         $io->out(sprintf(
             'Semana %s · evaluaciones nuevas %d · aumentos %d · retornos %d · errores %d',
-            $week->format('Y-m-d'), $totals['evaluated'], $totals['increased'], $totals['returned'], $errors,
+            $weekStart, $totals['evaluated'], $totals['increased'], $totals['returned'], $errors,
         ));
 
         return $errors === 0 ? self::CODE_SUCCESS : self::CODE_ERROR;

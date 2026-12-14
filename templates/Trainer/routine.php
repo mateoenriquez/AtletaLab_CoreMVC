@@ -1,6 +1,7 @@
 <?php
 $this->assign('title', $routine['title']);
 $active = $routine['retiredAt'] === null && $routine['closedAt'] === null && $routine['status'] !== 'Completada';
+$previousVersions = array_slice($versions, 1);
 ?>
 <div class="workspace-breadcrumb"><?= $this->Html->link($athlete['firstName'] . ' ' . $athlete['lastName'], ['action' => 'athlete', $athlete['id']]) ?></div>
 <header class="workspace-heading"><div><h1><?= h($routine['title']) ?></h1><p><?= $active ? h($routine['status']) : 'Fuera de entrenamiento' ?><?= $routine['isDemo'] ? ' · Demostración' : '' ?></p></div>
@@ -14,6 +15,9 @@ $active = $routine['retiredAt'] === null && $routine['closedAt'] === null && $ro
     <p class="workspace-note">Límite de aumento automático autorizado <?= h(\App\Service\PlanService::decimal($plan['snapshot']['autoProgression']['maxBasisPoints'])) ?> % por ejercicio.</p>
 <?php endif; ?>
 <section class="workspace-section">
+    <?php if ($plan): ?>
+        <p class="workspace-note">Versión vigente <?= (int)$plan['versionNo'] ?> · <?= h($plan['reason']) ?> · <?= h(\App\Service\TrainingCalendar::fromUtc($plan['effectiveAt'])->format('d/m/Y H:i')) ?></p>
+    <?php endif; ?>
     <?= $this->element('Training/routine_exercises') ?>
     <?php if (!$plan): ?>
         <p class="workspace-note">Publica el plan para registrar sesiones con detalle por serie. El historial anterior se conserva.</p>
@@ -21,8 +25,9 @@ $active = $routine['retiredAt'] === null && $routine['closedAt'] === null && $ro
 </section>
 <section class="workspace-section"><h2>Evaluación semanal</h2>
     <?php if ($plan): ?>
+        <?= $this->Html->link('Consultar revisión semanal', ['action' => 'weeklyReview', $athlete['id'], '?' => ['routine' => $routine['id']]], ['class' => 'workspace-link']) ?>
         <?= $this->Form->create(null, ['url' => ['action' => 'evaluate', $routine['id'], '_method' => 'POST'], 'class' => 'workspace-inline']) ?>
-        <?= $this->Form->control('weekStart', ['type' => 'date', 'label' => 'Lunes de una semana terminada', 'value' => $week, 'required' => true]) ?>
+        <?= $this->Form->control('weekStart', ['type' => 'date', 'label' => 'Lunes de una semana terminada', 'value' => $week, 'max' => $week, 'step' => '7', 'required' => true]) ?>
         <?= $this->Form->button('Evaluar semana', ['class' => 'workspace-button workspace-button--primary']) ?><?= $this->Form->end() ?>
     <?php endif; ?>
     <?= $this->element('Training/evaluation_list') ?>
@@ -31,8 +36,8 @@ $active = $routine['retiredAt'] === null && $routine['closedAt'] === null && $ro
     <?= $this->element('Training/session_range') ?>
     <?= $this->element('Training/history', ['legacy' => [], 'corrections' => []]) ?>
 </section>
-<?php if ($versions): ?>
-<section class="workspace-section"><h2>Versiones del plan</h2><?php foreach ($versions as $version): ?>
+<?php if ($previousVersions): ?>
+<section class="workspace-section routine-versions"><h2>Versiones anteriores del plan</h2><?php foreach ($previousVersions as $version): ?>
     <details class="workspace-disclosure"><summary>Versión <?= (int)$version['versionNo'] ?> · <?= h($version['reason']) ?> <small><?= h(\App\Service\TrainingCalendar::fromUtc($version['effectiveAt'])->format('d/m/Y H:i')) ?></small></summary>
         <?= $this->element('Training/prescriptions', ['items' => $version['snapshot']['items']]) ?></details>
 <?php endforeach; ?></section>

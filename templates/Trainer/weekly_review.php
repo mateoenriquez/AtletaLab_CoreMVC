@@ -8,7 +8,14 @@ $weekLink = static fn(string $date): array => ['action' => 'weeklyReview', $athl
 ?>
 <div class="workspace-breadcrumb"><?= $this->Html->link('Evaluaciones', ['action' => 'evaluations']) ?></div>
 <header class="workspace-heading"><div><h1><?= h($name) ?></h1><p><?= h($athlete['archetype'] ?? 'Sin arquetipo') ?><?= $objective ? ' · ' . h($objective) : '' ?></p></div></header>
-<?php if (!$routine): ?><p class="workspace-note">Publica una rutina para empezar a revisar su entrenamiento.</p><?php else: ?>
+<?php if (!$routine): ?>
+    <?php if ($athlete['archetypeId'] !== null): ?>
+        <p class="workspace-note">Publica una rutina para empezar a revisar su entrenamiento.</p>
+        <?= $this->Html->link('Crear rutina', ['action' => 'addRoutine', $athlete['id']], ['class' => 'workspace-button workspace-button--primary']) ?>
+    <?php else: ?>
+        <p class="workspace-note">Administración debe asignar un arquetipo antes de publicar el primer plan.</p>
+    <?php endif; ?>
+<?php else: ?>
 <?= $this->element('Training/deload_return') ?>
 <section class="weekly-review__filters" aria-label="Semana y rutina">
     <?= $this->Form->create(null, ['type' => 'get', 'url' => ['action' => 'weeklyReview', $athlete['id']], 'class' => 'workspace-inline']) ?>
@@ -25,7 +32,8 @@ $weekLink = static fn(string $date): array => ['action' => 'weeklyReview', $athl
 <?php
 [$verdict, $reason] = match (true) {
     $approval && $published['result']['mode'] === 'deload' => ['Descarga aprobada', 'Se aprobaron siete días de descarga a partir de esta evaluación. Abre la evaluación para ver el ajuste guardado.'],
-    $return && $return['due'] => ['Revisar el retorno', 'La acción de retorno está disponible aunque la semana seleccionada no tenga sesiones.'],
+    !$plan => ['Sin plan publicado', 'La evaluación por series estará disponible tras publicar un plan para esta rutina.'],
+    !$result['planId'] => ['Plan fuera de la semana', 'El plan aún no estaba vigente en el periodo consultado.'],
     !$sessionCount => ['Sin sesiones registradas', 'Selecciona una semana con registros para revisar el rendimiento de esta rutina.'],
     $result['mode'] === 'return' => ['Fin de descarga en la semana', 'Consulta el estado de la prescripción vigente en el plan.'],
     $result['mode'] === 'deload' => ['Considerar una descarga', 'La fatiga supera el umbral y las semanas previas muestran progreso. Puedes aprobar una descarga de siete días desde la evaluación.'],
@@ -39,15 +47,18 @@ $weekLink = static fn(string $date): array => ['action' => 'weeklyReview', $athl
 ?>
 <section class="weekly-review__summary">
     <div class="weekly-review__verdict"><h2><?= h($verdict) ?></h2><p><?= h($reason) ?></p></div>
-    <?= $this->element('Training/weekly_load') ?>
-    <?php if ($published): ?>
+    <?php if ($result['planId']): ?><?= $this->element('Training/weekly_load') ?><?php endif; ?>
+    <?php if ($canPublish): ?>
+        <?= $this->Html->link('Publicar plan', ['action' => 'editRoutine', $routine['id']], ['class' => 'workspace-button workspace-button--primary']) ?>
+    <?php elseif ($published): ?>
         <?= $this->Html->link('Abrir evaluación guardada', ['action' => 'evaluation', $published['id']], ['class' => 'workspace-button workspace-button--primary']) ?>
-    <?php elseif ($result['planId'] && $sessionCount && !($return && $return['due'])): ?>
+    <?php elseif ($result['planId'] && $sessionCount): ?>
         <?= $this->Form->create(null, ['url' => ['action' => 'evaluate', $routine['id'], '_method' => 'POST']]) ?>
         <?= $this->Form->hidden('weekStart', ['value' => $weekKey]) ?>
         <?= $this->Form->button('Guardar evaluación y revisar propuestas', ['class' => 'workspace-button workspace-button--primary']) ?><?= $this->Form->end() ?>
     <?php endif; ?>
 </section>
+<?php if ($result['planId']): ?>
 <section class="workspace-section"><h2>Volumen por día</h2><p class="weekly-review__hint">Abre una fecha para consultar las series que registró el atleta.</p>
     <?php foreach ($days as $day): ?>
     <details class="weekly-day">
@@ -81,4 +92,5 @@ $weekLink = static fn(string $date): array => ['action' => 'weeklyReview', $athl
     </details>
     <?php endforeach; ?>
 </section>
+<?php endif; ?>
 <?php endif; ?>

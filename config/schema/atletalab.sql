@@ -1,7 +1,7 @@
 -- AtletaLab · MySQL 8.0.16+ / MariaDB 10.6+
 -- Importar UNA VEZ en una base vacía seleccionada previamente.
--- No crea ni elimina bases de datos. Todas las contraseñas semilla son
--- hashes de una clave aleatoria no publicada. Inicializar el administrador:
+-- No crea ni elimina bases de datos. El valor '*' bloquea el acceso de las
+-- cuentas iniciales hasta establecer una contraseña. Inicializar el administrador:
 -- php bin/cake.php admin_password admin@atletalab.test
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
@@ -39,6 +39,7 @@ CREATE TABLE users (
     email VARCHAR(200) NOT NULL UNIQUE,
     username VARCHAR(30) NULL,
     avatarInitial VARCHAR(8) NULL,
+    avatarPhotoVersion CHAR(32) NULL,
     credentialVersion INT NOT NULL DEFAULT 0,
     UNIQUE KEY uq_users_username (username),
     firstName VARCHAR(50) NOT NULL,
@@ -200,6 +201,7 @@ CREATE TABLE IF NOT EXISTS program_versions (
     reason VARCHAR(300) NOT NULL,
     snapshot JSON NOT NULL,
     UNIQUE (routineId, versionNo),
+    KEY idx_program_versions_effective (routineId, effectiveAt, versionNo),
     FOREIGN KEY (routineId) REFERENCES routines(id),
     FOREIGN KEY (authorId) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -211,6 +213,7 @@ CREATE TABLE IF NOT EXISTS training_sessions (
     trainedAt DATETIME NOT NULL,
     recordedAt DATETIME NOT NULL,
     submissionKey VARCHAR(64) NOT NULL UNIQUE,
+    KEY idx_training_sessions_athlete_date (athleteId, trainedAt, id),
     FOREIGN KEY (routineId) REFERENCES routines(id),
     FOREIGN KEY (athleteId) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -247,6 +250,7 @@ CREATE TABLE IF NOT EXISTS training_corrections (
     status VARCHAR(12) NOT NULL DEFAULT 'pending',
     resolvedAt DATETIME NULL,
     reviewedBy INT NULL,
+    KEY idx_training_corrections_athlete_status (athleteId, status),
     FOREIGN KEY (routineId) REFERENCES routines(id),
     FOREIGN KEY (athleteId) REFERENCES users(id),
     FOREIGN KEY (sessionId) REFERENCES training_sessions(id),
@@ -305,6 +309,14 @@ CREATE TABLE IF NOT EXISTS account_email_codes (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 -- END ACCOUNT TABLES
 
+-- BEGIN AVATAR TABLE
+CREATE TABLE IF NOT EXISTS account_avatar_photos (
+    userId INT PRIMARY KEY,
+    content MEDIUMBLOB NOT NULL,
+    FOREIGN KEY (userId) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- END AVATAR TABLE
+
 ALTER TABLE routines
     ADD CONSTRAINT fk_routines_template_version FOREIGN KEY (templateVersionId) REFERENCES program_templates(id),
     ADD CONSTRAINT fk_routines_final_evaluation FOREIGN KEY (finalEvaluationId) REFERENCES training_evaluations(id),
@@ -322,14 +334,14 @@ INSERT INTO archetypes (id, code, name, incPercentage, stagnationPenalty, deload
     (2, 'INTERMEDIO', 'Progresión sostenida', 5.00, 7.50, 25.00, 200.00, 8.5),
     (3, 'AVANZADO', 'Rendimiento avanzado', 2.50, 10.00, 30.00, 260.00, 9.0);
 
-INSERT INTO users (id, email, firstName, lastName, password, birthDate, roleId, archetypeId) VALUES
-    (1, 'admin@atletalab.test', 'Admin', 'AtletaLab', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '1990-06-15', 1, NULL),
-    (2, 'valeria@atletalab.test', 'Valeria', 'Torres', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '1992-08-10', 2, NULL),
-    (3, 'andres@atletalab.test', 'Andrés', 'Vega', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '1988-03-22', 2, NULL),
-    (4, 'lucia@atletalab.test', 'Lucía', 'Mendoza', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '2001-04-18', 3, 1),
-    (5, 'mateo@atletalab.test', 'Mateo', 'Salazar', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '1998-11-06', 3, 2),
-    (6, 'camila@atletalab.test', 'Camila', 'Ríos', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '1996-02-29', 3, 3),
-    (7, 'daniel@atletalab.test', 'Daniel', 'Paredes', '$2y$12$UYRfXkeJd2oJbSbSNvK6GOAEybe7K37mqnVUYj8ANtyYPtV0dkcOe', '2002-07-12', 3, 1);
+INSERT INTO users (id, email, firstName, lastName, password, birthDate, roleId, archetypeId, isDemo) VALUES
+    (1, 'admin@atletalab.test', 'Admin', 'AtletaLab', '*', '1990-06-15', 1, NULL, 0),
+    (2, 'valeria@atletalab.test', 'Valeria', 'Torres', '*', '1992-08-10', 2, NULL, 1),
+    (3, 'andres@atletalab.test', 'Andrés', 'Vega', '*', '1988-03-22', 2, NULL, 1),
+    (4, 'lucia@atletalab.test', 'Lucía', 'Mendoza', '*', '2001-04-18', 3, 1, 1),
+    (5, 'mateo@atletalab.test', 'Mateo', 'Salazar', '*', '1998-11-06', 3, 2, 1),
+    (6, 'camila@atletalab.test', 'Camila', 'Ríos', '*', '1996-02-29', 3, 3, 1),
+    (7, 'daniel@atletalab.test', 'Daniel', 'Paredes', '*', '2002-07-12', 3, 1, 1);
 
 INSERT INTO objectives (id, code, name, targetRepMin, targetRepMax, minSuccessRate) VALUES
     (1, 'FUERZA', 'Fuerza máxima', 3, 6, 85.00),
@@ -350,11 +362,11 @@ INSERT INTO exercises (id, code, name, muscleGroup, fatigueCoefficient, descript
     (11, 'CRUNCH_POLEA', 'Crunch en polea', 'Core', 0.60, 'Flexión controlada de tronco en polea.'),
     (12, 'PALLOF_PRESS', 'Press Pallof', 'Core', 0.55, 'Antirrotación de tronco con polea.');
 
-INSERT INTO routines (id, code, title, description, status, athleteId, trainerId, objectiveId, effectivenessScore, isBestPractice) VALUES
-    (1, 'RUT_INICIAL_A', 'Base de fuerza · Lucía', 'Adaptación técnica y progresión gradual de cargas.', 'Activa', 4, 2, 2, 82.50, FALSE),
-    (2, 'RUT_DESCARGA_B', 'Recuperación · Mateo', 'Reducción temporal del volumen y de la carga.', 'En Descarga', 5, 2, 1, 76.00, FALSE),
-    (3, 'RUT_HISTORICA_C', 'Fuerza consolidada · Camila', 'Bloque histórico completado con buena respuesta.', 'Completada', 6, 3, 1, 94.00, TRUE),
-    (4, 'RUT_REVISION_D', 'Revisión de progreso · Daniel', 'Bloque pendiente de ajuste por estancamiento.', 'Estancada', 7, 3, 3, 61.00, FALSE);
+INSERT INTO routines (id, code, title, description, status, athleteId, trainerId, objectiveId, effectivenessScore, isBestPractice, isDemo) VALUES
+    (1, 'RUT_INICIAL_A', 'Base de fuerza · Lucía', 'Adaptación técnica y progresión gradual de cargas.', 'Activa', 4, 2, 2, 82.50, FALSE, 1),
+    (2, 'RUT_DESCARGA_B', 'Recuperación · Mateo', 'Reducción temporal del volumen y de la carga.', 'En Descarga', 5, 2, 1, 76.00, FALSE, 1),
+    (3, 'RUT_HISTORICA_C', 'Fuerza consolidada · Camila', 'Bloque histórico completado con buena respuesta.', 'Completada', 6, 3, 1, 94.00, TRUE, 1),
+    (4, 'RUT_REVISION_D', 'Revisión de progreso · Daniel', 'Bloque pendiente de ajuste por estancamiento.', 'Estancada', 7, 3, 3, 61.00, FALSE, 1);
 
 INSERT INTO routine_exercises (id, targetSets, targetReps, currentWeight, projectedWeight, routineId, exerciseId) VALUES
     (1, 3, 10, 30.00, 30.75, 1, 1),

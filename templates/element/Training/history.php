@@ -21,6 +21,7 @@ $states = ['pending' => 'En revisión', 'applied' => 'Aplicada', 'rejected' => '
     <ul class="workspace-list"><?php foreach ($legacy as $row): ?>
         <li class="workspace-list__row"><div><strong><?= h($row['exercise']) ?></strong>
         <span class="workspace-list__description"><?= h($row['title']) ?> · <?= h(\App\Service\TrainingCalendar::fromUtc($row['loggedAt'])->format('d/m/Y')) ?></span></div>
-        <span><?= (int)$row['setsCompleted'] ?> × <?= (int)$row['repsAchieved'] ?> · <?= h($row['weightUsed']) ?> kg</span></li>
+        <span><?= (int)$row['setsCompleted'] ?> × <?= (int)$row['repsAchieved'] ?> · <?= h($row['weightUsed']) ?> kg</span>
+        <?php if ($showLegacyDetails ?? false): ?><?= $this->Html->link('Ver registro', ['controller' => 'WorkoutLogs', 'action' => 'view', $row['id']], ['class' => 'workspace-link']) ?><?php endif; ?></li>
     <?php endforeach; ?></ul></details>
 <?php endif; ?>

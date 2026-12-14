@@ -122,6 +122,8 @@ class TrainerController extends TrainingController
         $session = $this->readSession($this->routeId($id));
         $this->store->athlete((int)$session['athleteId'], $this->actorId());
         $this->sessionDisplay($session);
+        $this->set('sessionBack', ['action' => 'routine', (int)$session['routineId']]);
+        $this->set('sessionBackLabel', 'Volver a la rutina');
 
         return $this->render('session');
     }
@@ -241,11 +243,12 @@ class TrainerController extends TrainingController
             $date = $week->modify('+' . ($number - 1) . ' days');
             $days[$date->format('Y-m-d')] = ['date' => $date, 'label' => $label, 'volume' => 0, 'sets' => 0, 'sessions' => []];
         }
-        $result = $published = $approval = $objective = $return = null;
+        $result = $published = $approval = $objective = $return = $plan = null;
         if ($routine) {
             $engine = new TrainingEngine();
             ['result' => $result, 'weekly' => $weekly] = (new EvaluationService($this->store, $engine))->preview($routine, $week);
-            $return = $this->returnInfo($routine, $this->store->latestPlan((int)$routine['id']), $now);
+            $plan = $this->store->latestPlan((int)$routine['id']);
+            $return = $this->returnInfo($routine, $plan, $now);
             $published = $this->store->latestEvaluation((int)$routine['id'], $weekKey);
             if ($published) {
                 $approval = $this->store->one('SELECT id FROM training_approvals WHERE evaluationId = ?', [(int)$published['id']]);
@@ -270,7 +273,9 @@ class TrainerController extends TrainingController
                 unset($day);
             }
         }
-        $this->set(compact('athlete', 'routines', 'routine', 'days', 'result', 'published', 'approval', 'objective', 'week', 'weekKey', 'lastWeek', 'return'));
+        $canPublish = $routine !== null && $plan === null && $athlete['archetypeId'] !== null
+            && $routine['closedAt'] === null && $routine['retiredAt'] === null && $routine['status'] !== 'Completada';
+        $this->set(compact('athlete', 'routines', 'routine', 'days', 'result', 'published', 'approval', 'objective', 'week', 'weekKey', 'lastWeek', 'return', 'plan', 'canPublish'));
     }
 
     private function returnInfo(array $routine, ?array $version, \DateTimeImmutable $now): ?array
@@ -301,15 +306,11 @@ class TrainerController extends TrainingController
         $reviewed = $this->store->one('SELECT * FROM training_attention WHERE evaluationId = ?', [(int)$evaluation['id']]);
         $service = new EvaluationService($this->store);
         $canApprove = $service->canApprove($routine, $evaluation);
-        $result = $evaluation['result'];
-        $recommendations = [];
-        $plan = $result['planId'] ? $this->store->one('SELECT snapshot FROM program_versions WHERE id = ?', [$result['planId']]) : null;
-        if (($result['deficient'] || $this->request->getQuery('templates') === '1') && $plan) {
-            $snapshot = TrainingStore::decode($plan['snapshot']);
-            $rules = $snapshot['rules'];
-            $recommendations = (new RecommendationService($this->store))->ranked((int)$athlete['id'], $rules['archetypeId'], $rules['objectiveId'], (bool)$routine['isDemo']);
-        }
-        $this->set(compact('evaluation', 'routine', 'athlete', 'canApprove', 'approval', 'recommendations', 'reviewed'));
+        $recommendations = $this->evaluationRecommendations($routine, $evaluation['result']);
+        $reference = $recommendations[0] ?? null;
+        $allowTemplateUse = $reference !== null && (int)$reference['archetypeId'] === (int)$athlete['archetypeId']
+            && (bool)$reference['isDemo'] === (bool)$athlete['isDemo'];
+        $this->set(compact('evaluation', 'routine', 'athlete', 'canApprove', 'approval', 'recommendations', 'reviewed', 'allowTemplateUse'));
     }
 
     public function approve(string $id): Response
