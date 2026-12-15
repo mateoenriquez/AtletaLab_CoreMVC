@@ -18,14 +18,17 @@ class LoginThrottleMiddleware implements MiddlewareInterface
         $params = $request->getAttribute('params', []);
         $login = ($params['controller'] ?? '') === 'Users' && ($params['action'] ?? '') === 'login';
         $recovery = ($params['controller'] ?? '') === 'Account' && ($params['action'] ?? '') === 'recover';
-        if ($request->getMethod() === 'POST' && ($login || $recovery)) {
+        $registration = ($params['controller'] ?? '') === 'Registration'
+            && in_array($params['action'] ?? '', ['index', 'verify'], true);
+        if ($request->getMethod() === 'POST' && ($login || $recovery || $registration)) {
             $ip = $request instanceof ServerRequest ? $request->clientIp() : (string)($request->getServerParams()['REMOTE_ADDR'] ?? 'unknown');
-            [$allowed, $retryAfter] = $this->consumeAttempt($recovery ? 'recovery:' . $ip : $ip);
+            $scope = $registration ? 'registration:' : ($recovery ? 'recovery:' : '');
+            [$allowed, $retryAfter] = $this->consumeAttempt($scope . $ip);
             if (!$allowed) {
                 return (new Response())->withStatus(429)->withType('text')->withHeader('Retry-After', (string)$retryAfter)
                     ->withStringBody('Demasiados intentos de acceso. Espera 15 minutos antes de volver a intentarlo.');
             }
-            if ($recovery) {
+            if (!$login) {
                 return $handler->handle($request);
             }
             $body = $request->getParsedBody();

@@ -27,12 +27,19 @@ foreach ($exercises as $exercise) {
     <?php endif; ?>
 </details>
 <?php endif; ?>
-<?php if ($template): ?><p class="workspace-note">Plantilla <?= h($template['title']) ?><?= $template['isDemo'] ? ' · Demostración' : '' ?>. Confirma los pesos para este atleta.</p><?php endif; ?>
+<?php if ($template): ?>
+    <p class="workspace-note">Plantilla <?= h($template['title']) ?><?= $template['isDemo'] ? ' · Demostración' : '' ?>. Confirma los pesos para este atleta.
+        <?php if ($recommendation): ?> IEH <?= h(number_format($recommendation['ieh'], 2, ',', '.')) ?> · <?= (int)$recommendation['perAthletes'] ?> atletas con PER comparable · <?= (int)$recommendation['outcomeAthletes'] ?> atletas con cierre.<?php endif; ?>
+    </p>
+    <?php if ($initial): ?><?= $this->Html->link('Preparar una estructura editable', ['action' => 'addRoutine', $athlete['id'], '?' => ['base' => '1', 'objective' => $template['objectiveId']]], ['class' => 'workspace-link']) ?><?php endif; ?>
+<?php elseif ($starterTitle): ?>
+    <p class="workspace-note"><?php if (!isset($references[0]['ieh'])): ?>Historial insuficiente para una recomendación. <?php endif; ?>Revisa la estructura base y prescribe el peso de cada ejercicio. El primer plan comparte su estructura por arquetipo y objetivo. Los cierres evaluables aportan evidencia para futuras recomendaciones.</p>
+<?php endif; ?>
 <?= $this->Form->create(null, ['url' => $formUrl, 'class' => 'program-editor', 'data-plan-editor' => '', 'novalidate' => true]) ?>
     <?= $this->Form->hidden('planVersion', ['value' => $planVersion]) ?>
     <?php if ($template): ?><?= $this->Form->hidden('templateId', ['value' => $template['id']]) ?><?php endif; ?>
     <div class="program-editor__meta">
-        <?= $this->Form->control('title', ['label' => 'Nombre del plan', 'default' => $routine['title'] ?? $draft['title'] ?? $template['title'] ?? null, 'required' => true, 'maxlength' => 100]) ?>
+        <?= $this->Form->control('title', ['label' => 'Nombre del plan', 'default' => $routine['title'] ?? $draft['title'] ?? $template['title'] ?? $starterTitle, 'required' => true, 'maxlength' => 100]) ?>
         <?php if ($template): ?>
             <div class="input"><span>Objetivo</span><p><?= h($objectiveOptions[$template['objectiveId']]) ?></p></div>
             <?= $this->Form->hidden('objectiveId', ['value' => $template['objectiveId']]) ?>

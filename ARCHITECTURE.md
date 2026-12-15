@@ -68,6 +68,8 @@ El respaldo de archivos previo a la implementación y sus manifiestos se conserv
 
 `AccountController::index()` comparte `/mi-cuenta` entre los tres roles autenticados. Permite guardar el usuario y la foto de perfil directamente y verifica los cambios de contraseña contra el correo registrado. Nombre y apellido se administran en Usuarios. `AccountController::recover()` es público y devuelve el mismo mensaje para correos válidos conocidos y desconocidos. `AccountCodes` enlaza el código a su solicitud, limita su vigencia y registra la huella y los intentos. Tras verificar el código, el cambio de contraseña y la invalidación de códigos se guardan de forma atómica. Una edición administrativa del correo o la contraseña también revoca los códigos de la cuenta. `AppController` comprueba `users.credentialVersion` y revoca sesiones anteriores. `AccountMail` usa `tmp/mailbox` para URLs de loopback o SMTP por TLS cuando se configura. La pantalla local muestra el comando para consultar la bandeja por CLI.
 
+`/registro` y `/registro/verificar` permiten el alta pública de atletas. El servidor fija el rol `ATHLETE`. `AthleteRegistration` conserva el hash de la contraseña y la huella del código mientras el alta está pendiente. La verificación se liga a la sesión que solicitó el código y crea la cuenta y su evaluación inicial en una transacción. Los POST de registro pasan por CSRF y el límite por IP. `REGISTRATION_DEMO` permite clasificar altas `@atletalab.test` como sintéticas solo con la bandeja local activa.
+
 `ProfilePhoto` valida tamaño, formato real y dimensiones antes de decodificar y recortar con GD. `AccountPhotos` guarda la miniatura PNG y su versión en una transacción. `GET /mi-cuenta/foto` sirve la foto del titular autenticado con tipo fijo y caché privada deshabilitada. La barra y el panel de cuenta comparten el avatar y usan la inicial del nombre cuando falta la foto.
 
 `templates/element/App/shell.php` comparte avatar, navegación y cierre de sesión. ADMIN tiene Resumen, Seguimiento, Rutinas, Ejercicios y Configuración con Usuarios, Arquetipos y Objetivos. El router expone Arquetipos de solo lectura y mantiene Roles como catálogo interno. Ejercicios asignados y registros anteriores se consultan desde su contexto.
@@ -91,6 +93,8 @@ El respaldo de archivos previo a la implementación y sus manifiestos se conserv
 | `roles`, `users` | Usuario con rol obligatorio y arquetipo opcional, email único, alias opcional único, versión de foto, hash, versión de credenciales e indicador de demostración. |
 | `account_email_codes` | Una solicitud vigente por usuario y propósito, con selector, huella, vencimiento y número de intentos. |
 | `account_avatar_photos` | Una miniatura PNG por usuario, con eliminación en cascada al borrar la cuenta. |
+| `athlete_registrations` | Una solicitud pendiente por correo con datos validados, hash bcrypt y una huella de verificación que vence. |
+| `athlete_intakes` | Evaluación inicial vinculada al atleta. Conserva la sugerencia de arquetipo, el objetivo, las respuestas y los datos de revisión del entrenador. |
 | `archetypes`, `objectives`, `exercises` | Catálogos de parámetros de progresión, umbrales, metas y coeficientes. Sus validaciones viven en las clases Table. |
 | `routines`, `routine_exercises` | Rutina con atleta, entrenador original opcional, objetivo y plantilla. Cada asignación referencia rutina y ejercicio. Guardan prescripción y retiro. La rutina conserva estado y resultado de cierre. |
 | `workout_logs` | Resumen heredado por asignación con series, peso, reps, RPE y fecha. Consulta de solo lectura. |
@@ -168,6 +172,13 @@ Los ocho conceptos de UML-P1/ER-P1 corresponden a las ocho entidades actuales, p
 `ProgressionReport` tampoco está implementado. Estos nombres sirven como contratos conceptuales del diseño original; su futura ubicación en servicios o entidades debe decidirse al adaptar el Core al MVC actual, no afirmarse como API disponible. Aunque UML-P1/UC-P1 requieren tonelaje, el PDF no da su fórmula explícita; no atribuirle una sin distinguir propuesta.
 
 ## 5. Flujos Críticos End-to-End
+
+### Alta y primer plan del atleta
+
+1. El cuestionario sugiere Adaptación inicial si hay menos de seis meses de experiencia o menos de dos sesiones por semana. Con 24 meses o más y al menos tres sesiones sugiere Rendimiento avanzado. Los demás casos quedan en Progresión sostenida. El atleta elige un objetivo del catálogo.
+2. Tras verificar el correo, el atleta aparece en **Seguimiento** para que ADMIN le asigne un responsable. El entrenador revisa la evaluación inicial y puede corregir el arquetipo vigente. La sugerencia original se conserva.
+3. Para el primer plan, el editor muestra el objetivo declarado y busca versiones compartidas compatibles con el arquetipo vigente y el origen. Cuando hay evidencia suficiente propone una plantilla del ranking. Si falta evidencia, ofrece una estructura base que puede revisar el entrenador. La publicación del primer plan requiere la revisión del entrenador responsable y las cargas validadas por ejercicio.
+4. Los registros por serie se comparan con la prescripción vigente. El cierre del entrenador incorpora los resultados que cumplen las reglas históricas de la sección 8. Un atleta posterior con el mismo perfil puede recibir una recomendación actualizada para esa versión compartida.
 
 ### Publicar un plan
 

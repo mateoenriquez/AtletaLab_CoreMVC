@@ -8,6 +8,8 @@ use RuntimeException;
 
 final class TrainingDemo
 {
+    public const FEEDBACK_TEMPLATE = 'DEMO-HIP-INTERMEDIO';
+
     private const PEOPLE = [
         'entrenador' => ['Sara', 'Paredes'],
         'atleta1' => ['Alba', 'Cevallos'],
@@ -15,6 +17,15 @@ final class TrainingDemo
         'atleta3' => ['Clara', 'Aguirre'],
         'atleta4' => ['David', 'Molina'],
         'atleta5' => ['Elena', 'Rosero'],
+    ];
+    private const FEEDBACK_PEOPLE = [
+        'intermedio1' => ['Irene', 'Ejemplo'],
+        'intermedio2' => ['Javier', 'Ejemplo'],
+        'intermedio3' => ['Marta', 'Ejemplo'],
+    ];
+    private const FEEDBACK = [
+        ['PRESS_BANCA', 3, 10, '35.00'], ['REMO_POLEA', 3, 10, '25.00'],
+        ['SENTADILLA_GOBLET', 2, 10, '16.00'], ['PESO_RUMANO', 2, 10, '30.00'],
     ];
     private const UPPER = [
         ['PRESS_BANCA', 3, 10, '30.00'], ['JALON_PECHO', 3, 10, '25.00'],
@@ -40,17 +51,17 @@ final class TrainingDemo
 
     public function seed(DateTimeImmutable $now): bool
     {
-        (new ExerciseCatalog($this->store))->import();
-        $catalog = array_column($this->store->all('SELECT id, code FROM exercises'), 'id', 'code');
-        $archetype = (int)($this->store->one('SELECT id FROM archetypes WHERE code = ?', ['INICIAL'])['id'] ?? 0);
-        $objectives = array_column($this->store->all('SELECT id, code FROM objectives'), 'id', 'code');
-        $hypertrophy = (int)($objectives['HIPERTROFIA'] ?? 0);
-        $strength = (int)($objectives['FUERZA'] ?? 0);
-        if (min($archetype, $hypertrophy, $strength) < 1) {
-            throw new RuntimeException('Faltan los catálogos deportivos base.');
-        }
+        return $this->store->db->transactional(function () use ($now): int {
+            (new ExerciseCatalog($this->store))->import();
+            $catalog = array_column($this->store->all('SELECT id, code FROM exercises'), 'id', 'code');
+            $archetype = (int)($this->store->one('SELECT id FROM archetypes WHERE code = ?', ['INICIAL'])['id'] ?? 0);
+            $objectives = array_column($this->store->all('SELECT id, code FROM objectives'), 'id', 'code');
+            $hypertrophy = (int)($objectives['HIPERTROFIA'] ?? 0);
+            $strength = (int)($objectives['FUERZA'] ?? 0);
+            if (min($archetype, $hypertrophy, $strength) < 1) {
+                throw new RuntimeException('Faltan los catálogos deportivos base.');
+            }
 
-        return $this->store->db->transactional(function () use ($now, $catalog, $archetype, $hypertrophy, $strength): int {
             if ($this->store->one('SELECT id FROM program_templates WHERE code = ? AND isDemo = 1', ['DEMO-CONSOLIDACION'])) {
                 foreach (self::PEOPLE as $key => [, $lastName]) {
                     $this->store->db->update('users', ['lastName' => $lastName], [
@@ -61,7 +72,8 @@ final class TrainingDemo
                     return 0;
                 }
                 $assigned = $this->store->one('SELECT a.id AS athleteId, t.id AS trainerId FROM users a JOIN trainer_responsibilities tr ON tr.athleteId = a.id '
-                    . 'JOIN users t ON t.id = tr.trainerId WHERE a.email = ? AND a.isDemo = 1 AND t.email = ? AND t.isDemo = 1',
+                    . 'JOIN users t ON t.id = tr.trainerId JOIN roles rt ON rt.id = t.roleId JOIN roles ra ON ra.id = a.roleId '
+                    . "WHERE a.email = ? AND a.isDemo = 1 AND ra.code = 'ATHLETE' AND t.email = ? AND t.isDemo = 1 AND rt.code = 'TRAINER'",
                     ['demo.atleta5@atletalab.test', 'demo.entrenador@atletalab.test']);
                 if (!$assigned) {
                     return 0;
@@ -106,6 +118,53 @@ final class TrainingDemo
                 }
             }
             $this->activeExamples($athletes[4], $trainer, $catalog, $archetype, $hypertrophy, $strength, $now, $upperTemplate);
+
+            return 1;
+        }) === 1;
+    }
+
+    public function seedFeedback(DateTimeImmutable $now): bool
+    {
+        return $this->store->db->transactional(function () use ($now): int {
+            if ($this->store->one('SELECT id FROM program_templates WHERE code = ? AND isDemo = 1', [self::FEEDBACK_TEMPLATE])) {
+                return 0;
+            }
+
+            $trainer = $this->store->one("SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId WHERE u.email = ? AND u.isDemo = 1 AND r.code = 'TRAINER'",
+                ['demo.entrenador@atletalab.test']);
+            $admin = $this->store->one("SELECT u.id FROM users u JOIN roles r ON r.id = u.roleId WHERE r.code = 'ADMIN' ORDER BY u.id LIMIT 1");
+            $athleteRole = $this->store->one('SELECT id FROM roles WHERE code = ?', ['ATHLETE']);
+            $archetype = $this->store->one('SELECT id FROM archetypes WHERE code = ?', ['INTERMEDIO']);
+            $objective = $this->store->one('SELECT id FROM objectives WHERE code = ?', ['HIPERTROFIA']);
+            if (!$trainer || !$admin || !$athleteRole || !$archetype || !$objective) {
+                throw new RuntimeException('Faltan el entrenador sintético o los catálogos para la demostración de retroalimentación.');
+            }
+            $trainerId = (int)$trainer['id'];
+            $objectiveId = (int)$objective['id'];
+            $archetypeId = (int)$archetype['id'];
+            $title = 'Cuerpo completo · Hipertrofia intermedia';
+            $catalog = array_column($this->store->all('SELECT id, code FROM exercises'), 'id', 'code');
+            $items = $this->items($catalog, self::FEEDBACK);
+            $templateId = $this->template(self::FEEDBACK_TEMPLATE, $title, $archetypeId, $objectiveId, $items);
+            $week = TrainingCalendar::week($now)->modify('-7 days');
+            $plans = new PlanService($this->store);
+            $evaluations = new EvaluationService($this->store);
+
+            foreach ([1 => 9, 2 => 10, 3 => 10] as $position => $reps) {
+                $athleteId = $this->user('intermedio' . $position, (int)$athleteRole['id'], $archetypeId);
+                $this->store->assignTrainer($athleteId, $trainerId, (int)$admin['id'], 'Caso sintético de retroalimentación.', $now);
+                $routineId = $plans->publish($athleteId, $trainerId, null, [
+                    'title' => $title, 'objectiveId' => $objectiveId, 'templateId' => $templateId, 'items' => $items,
+                ], $week->setTime(7, 0));
+                foreach ([1, 4] as $day) {
+                    $this->record($athleteId, $routineId, $week->modify('+' . $day . ' days')->setTime(17, 0), $reps, '6.0');
+                }
+                if ($position === 3) {
+                    $evaluations->evaluate($routineId, $trainerId, $week, $now);
+                } else {
+                    $evaluations->close($routineId, $trainerId, 'completed', $now);
+                }
+            }
 
             return 1;
         }) === 1;
@@ -162,10 +221,14 @@ final class TrainingDemo
 
     private function user(string $email, int $role, ?int $archetype): int
     {
-        [$name, $lastName] = self::PEOPLE[$email];
+        [$name, $lastName] = self::PEOPLE[$email] ?? self::FEEDBACK_PEOPLE[$email];
+        $address = 'demo.' . $email . '@atletalab.test';
+        if ($this->store->one('SELECT id FROM users WHERE email = ?', [$address])) {
+            throw new RuntimeException("La cuenta {$address} ya existe. Se conserva su configuración.");
+        }
 
         return $this->store->insert('users', [
-            'email' => 'demo.' . $email . '@atletalab.test', 'firstName' => $name, 'lastName' => $lastName,
+            'email' => $address, 'firstName' => $name, 'lastName' => $lastName,
             'password' => '*',
             'birthDate' => '1998-01-10', 'roleId' => $role, 'archetypeId' => $archetype, 'isDemo' => true,
         ]);

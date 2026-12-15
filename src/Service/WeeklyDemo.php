@@ -40,7 +40,7 @@ final class WeeklyDemo
                 $athleteId, $key, $code, $title, $starter, $fixture, $type, $catalog, $factor, $objectives, $objective, $start, $now, $scenario,
             ): ?int {
                 $person = $this->store->one(
-                    'SELECT u.archetypeId, tr.trainerId, rt.code AS trainerRole FROM users u JOIN roles r ON r.id = u.roleId '
+                    'SELECT u.archetypeId, tr.trainerId, rt.code AS trainerRole, t.isDemo AS trainerDemo FROM users u JOIN roles r ON r.id = u.roleId '
                     . 'LEFT JOIN trainer_responsibilities tr ON tr.athleteId = u.id LEFT JOIN users t ON t.id = tr.trainerId '
                     . 'LEFT JOIN roles rt ON rt.id = t.roleId WHERE u.id = ? AND r.code = ? AND u.isDemo = 1',
                     [$athleteId, 'ATHLETE'],
@@ -65,7 +65,7 @@ final class WeeklyDemo
                     }
                     $this->store->assignTrainer($athleteId, $coach, $admin, 'Responsable para el ejemplo semanal.', $now);
                     $trainerId = $coach;
-                } elseif ($person['trainerRole'] !== 'TRAINER') {
+                } elseif ($person['trainerRole'] !== 'TRAINER' || !(bool)$person['trainerDemo']) {
                     return null;
                 }
                 [$labels, $items] = $this->plan($fixture['plans'][$type], $catalog, $factor);
@@ -79,7 +79,7 @@ final class WeeklyDemo
                 foreach ($this->store->routines($athleteId, true) as $old) {
                     $initial = $starter && (bool)$old['isDemo'] && in_array($old['code'], self::STARTER_ROUTINES, true)
                         && !$this->store->latestPlan((int)$old['id']);
-                    $sample = !$starter && (bool)$old['isDemo'] && in_array($old['title'], self::OLD_DEMO_PLANS, true);
+                    $sample = $key === 'ELENA' && (bool)$old['isDemo'] && in_array($old['title'], self::OLD_DEMO_PLANS, true);
                     if ($initial || $sample) {
                         $plans->retire((int)$old['id'], $trainerId, $trainerId, 'Sustituida por el nuevo ejemplo semanal; conserva sus sesiones.', $now);
                     }

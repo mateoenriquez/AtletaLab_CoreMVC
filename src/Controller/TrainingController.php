@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Controller;
 
 use App\Model\Table\ExercisesTable;
+use App\Service\AthleteIntake;
 use App\Service\ExerciseCatalog;
 use App\Service\ExerciseHistory;
 use App\Service\PlanService;
@@ -109,8 +110,15 @@ abstract class TrainingController extends AppController
     protected function routineForm(array $athlete, ?array $routine, array $formUrl): ?Response
     {
         $service = new PlanService($this->store);
+        $intakes = new AthleteIntake($this->store);
         $data = $this->request->getData();
         $trainer = static::AREA_ROLE === 'TRAINER';
+        $athleteId = (int)$athlete['id'];
+        try {
+            $initial = $intakes->requireFirstCoach($athleteId, $this->actorId(), $trainer);
+        } catch (DomainException $error) {
+            return $this->commandError($error);
+        }
         if ($this->request->is('post')) {
             try {
                 if ($trainer && !$routine && ($data['intent'] ?? '') === 'draft') {
@@ -135,6 +143,21 @@ abstract class TrainingController extends AppController
         $planVersion = 0;
         $maxAutoIncrease = '';
         $items = [];
+        $objectives = $this->store->all('SELECT id, name, targetRepMin, targetRepMax FROM objectives ORDER BY name');
+        $goals = array_column($objectives, null, 'id');
+        $requestedObjective = $this->request->getQuery('objective');
+        $referenceObjective = $this->positiveId($initial ? ($data['objectiveId'] ?? $requestedObjective) : $requestedObjective);
+        if ($initial && ($referenceObjective === null || !isset($goals[$referenceObjective]))) {
+            $referenceObjective = (int)$intakes->profile($athleteId)['objectiveId'];
+        }
+        $references = [];
+        $recommendation = null;
+        $starterTitle = null;
+        if ($trainer && !$routine && $referenceObjective !== null) {
+            $references = (new RecommendationService($this->store))->ranked(
+                $athleteId, (int)$athlete['archetypeId'], $referenceObjective, (bool)$athlete['isDemo'],
+            );
+        }
         if ($routine) {
             $published = $this->store->latestPlan((int)$routine['id']);
             $planVersion = (int)($published['id'] ?? 0);
@@ -160,11 +183,24 @@ abstract class TrainingController extends AppController
                 $draft = TrainingStore::decode($saved['payload']);
                 $dayLabels = $draft['days'] ?? [];
             }
+            if ($initial && $templateId === null && !$this->request->is('post') && $this->request->getQuery('base') !== '1'
+                && isset($references[0]['ieh'])) {
+                $templateId = (int)$references[0]['id'];
+            }
             if ($templateId !== null) {
                 $template = $service->templateFor($athlete, $templateId);
                 foreach ($draft['items'] ?? TrainingStore::decode($template['exercises']) as $row) {
                     $items[] = $row + ['id' => 0, 'weight' => ''];
                 }
+                foreach ($references as $reference) {
+                    if ((int)$reference['id'] === $templateId && $reference['ieh'] !== null) {
+                        $recommendation = $reference;
+                        break;
+                    }
+                }
+            } elseif ($initial && isset($goals[$referenceObjective])) {
+                $starterTitle = mb_substr('Plan inicial · ' . $goals[$referenceObjective]['name'], 0, 100);
+                $items = $intakes->baseStructure($athlete, $goals[$referenceObjective]);
             }
         }
         if ($routine && $this->request->is('post') && is_scalar($data['planVersion'] ?? null)) {
@@ -176,14 +212,6 @@ abstract class TrainingController extends AppController
             $items[] = [];
         }
         $exercises = $this->store->all('SELECT id, code, name, muscleGroup FROM exercises ORDER BY muscleGroup, name');
-        $objectives = $this->store->all('SELECT id, name, targetRepMin, targetRepMax FROM objectives ORDER BY name');
-        $referenceObjective = $this->positiveId($this->request->getQuery('objective'));
-        $references = [];
-        if ($trainer && !$routine && !$template && $referenceObjective !== null) {
-            $references = (new RecommendationService($this->store))->ranked(
-                (int)$athlete['id'], (int)$athlete['archetypeId'], $referenceObjective, (bool)$athlete['isDemo'],
-            );
-        }
         $back = match (static::AREA_ROLE) {
             'ADMIN' => ['controller' => 'Routines', 'action' => 'index'],
             'ATHLETE' => $routine ? ['action' => 'routine', $routine['id']] : ['action' => 'routines'],
@@ -191,7 +219,7 @@ abstract class TrainingController extends AppController
         };
         $backLabel = $routine && static::AREA_ROLE !== 'ADMIN' ? $routine['title']
             : ($trainer ? $athlete['firstName'] . ' ' . $athlete['lastName'] : 'Rutinas');
-        $this->set(compact('athlete', 'routine', 'template', 'items', 'planVersion', 'exercises', 'objectives', 'references', 'referenceObjective', 'draft', 'dayLabels', 'trainer', 'back', 'backLabel', 'formUrl', 'maxAutoIncrease'));
+        $this->set(compact('athlete', 'routine', 'template', 'items', 'planVersion', 'exercises', 'objectives', 'references', 'referenceObjective', 'draft', 'dayLabels', 'trainer', 'back', 'backLabel', 'formUrl', 'maxAutoIncrease', 'initial', 'recommendation', 'starterTitle'));
         $this->viewBuilder()->setTemplatePath('Training')->setTemplate('routine_form');
 
         return null;

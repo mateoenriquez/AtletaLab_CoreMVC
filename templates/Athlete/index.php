@@ -2,7 +2,11 @@
 <header class="workspace-heading workspace-heading--athlete"><div><h1>Entrenar</h1><p>Hola, <?= h($currentUser->firstName) ?>. Registra las series que completes.</p></div></header>
 <?php if ($routines === []): ?>
     <p class="workspace-note">Todavía no tienes una rutina activa.</p>
-    <?php if ($currentUser->archetypeId !== null): ?>
+    <?php if ($intake): ?>
+        <p>Objetivo inicial <?= h($intake['objective']) ?>. <?php if ($responsibleId === null): ?>Administración te asignará un entrenador.
+            <?php elseif ((int)$intake['reviewedBy'] !== (int)$responsibleId): ?>Tu entrenador revisará tu evaluación inicial.
+            <?php else: ?>Tu entrenador está preparando tu primer plan.<?php endif; ?></p>
+    <?php elseif ($currentUser->archetypeId !== null): ?>
         <?= $this->Html->link('Crear rutina personal', ['action' => 'addRoutine'], ['class' => 'workspace-button workspace-button--primary']) ?>
     <?php else: ?>
         <p class="workspace-note">Administración debe asignarte un arquetipo para que puedas publicar una rutina.</p>

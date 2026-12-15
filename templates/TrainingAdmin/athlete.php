@@ -11,8 +11,9 @@ $submittedReason = $this->getRequest()->getData('reason');
 ?>
 <div class="workspace-breadcrumb"><?= $this->Html->link('Seguimiento', ['action' => 'index']) ?></div>
 <header class="workspace-heading"><div><h1><?= h($athlete['firstName'] . ' ' . $athlete['lastName']) ?></h1><p><?= h($athlete['archetype'] ?? 'Sin arquetipo') ?></p></div>
-    <?= $this->Html->link('Crear rutina', ['action' => 'addRoutine', '?' => ['athlete' => $athlete['id']]], ['class' => 'workspace-button workspace-button--primary']) ?>
+    <?php if (!$needsInitialPlan): ?><?= $this->Html->link('Crear rutina', ['action' => 'addRoutine', '?' => ['athlete' => $athlete['id']]], ['class' => 'workspace-button workspace-button--primary']) ?><?php endif; ?>
 </header>
+<?php if ($intake): ?><?= $this->element('Training/intake_profile') ?><?php endif; ?>
 <section id="responsable" class="workspace-section"><h2>Entrenador responsable</h2>
     <?php if ($trainerOptions): ?>
         <?= $this->Form->create(null, ['url' => ['action' => 'assign', $athlete['id'], '_method' => 'POST'], 'class' => 'workspace-inline']) ?>

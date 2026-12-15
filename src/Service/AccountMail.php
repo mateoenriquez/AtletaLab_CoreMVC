@@ -26,7 +26,11 @@ final class AccountMail
     public static function send(string $email, string $purpose, string $code, int $expiresAt): void
     {
         $mode = self::mode();
-        $subject = $purpose === 'reset' ? 'Recupera tu cuenta de AtletaLab' : 'Confirma cambios en tu cuenta de AtletaLab';
+        $subject = match ($purpose) {
+            'reset' => 'Recupera tu cuenta de AtletaLab',
+            'register' => 'Verifica tu correo en AtletaLab',
+            default => 'Confirma cambios en tu cuenta de AtletaLab',
+        };
         $body = "Tu código es {$code}. Vence en 10 minutos y se puede usar una sola vez.";
         if ($mode === 'local') {
             $dir = TMP . 'mailbox';

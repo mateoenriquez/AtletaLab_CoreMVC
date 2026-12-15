@@ -54,7 +54,8 @@ npm ci
 | `DATABASE_URL` | Alternativa para definir la conexión mediante un DSN de CakePHP. |
 | `APP_FULL_BASE_URL`, `APP_HTTPS`, `DEBUG` | Para el servidor local, usa `http://127.0.0.1:8765`, `false` y `true`, respectivamente. |
 | `ADMIN_PASSWORD` | Contraseña temporal para inicializar ADMIN. Quítala del entorno después de ejecutar el comando. |
-| `MAIL_MODE`, `MAIL_FROM`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Transporte de recuperación. El modo `auto` habilita la bandeja local en una URL de loopback. |
+| `MAIL_MODE`, `MAIL_FROM`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Transporte de verificación de registro y recuperación. El modo `auto` habilita la bandeja local en una URL de loopback. |
+| `REGISTRATION_DEMO` | Usa `true` para registrar atletas ficticios `@atletalab.test` en una base local aislada con bandeja de pruebas. |
 
 **3. Prepara la base de datos.** Crea una base vacía `atletalab_local` con `utf8mb4` y configura su usuario y contraseña en el paso anterior. Desde la raíz, abre el cliente con `mysql -h 127.0.0.1 -P 3306 -u TU_USUARIO -p atletalab_local` (o `mariadb`) y ejecuta:
 
@@ -105,6 +106,14 @@ Para el SMTP interno de Alwaysdata, usa `MAIL_MODE=alwaysdata`, una dirección r
 
 Desde **Guía**, cada rol puede abrir la bienvenida, el recorrido del panel o la guía de pantalla, y avanzar, omitir o retomar. En **Mi cuenta** (`/mi-cuenta`) puedes cambiar tu nombre de usuario, contraseña o foto. **Quitar foto** devuelve la inicial. El formulario admite hasta 2 MiB y entre 96 y 2048 px por lado. La base guarda la foto recortada como PNG de 256 × 256 px.
 
+### Registro y evaluación inicial
+
+1. Desde **Iniciar sesión**, elige **Registrarme como atleta**. Indica tus datos, experiencia reciente y objetivo, y confirma el código de correo de seis cifras. La cuenta se crea al verificarlo.
+2. Desde **Seguimiento**, ADMIN consulta la evaluación inicial y asigna el entrenador responsable. El responsable revisa el arquetipo desde la ficha del atleta y abre el editor de la primera rutina.
+3. El editor sugiere una estructura para el arquetipo y el objetivo. El entrenador revisa ejercicios, calendario y cargas, y publica la rutina. Tras registrar las sesiones, el entrenador revisa la evaluación y cierra la ejecución. El resultado comparable se suma al historial de la versión compartida.
+
+Para probar el correo de registro con la bandeja local, usa `php bin/cake.php account_inbox nueva.atleta@atletalab.test register` con el correo que introdujiste en el formulario.
+
 ### Datos de demostración
 
 El rol TRAINER puede abrir **Demostración** para recorrer ocho casos ficticios guardados en la sesión. Para explorar los tres paneles con datos persistidos, carga los ejemplos en una base local de prueba y habilita las cuentas `.test` desde **Configuración → Usuarios**. Entre ellas están `demo.entrenador@atletalab.test` y `demo.atleta5@atletalab.test`.
@@ -113,7 +122,9 @@ El rol TRAINER puede abrir **Demostración** para recorrer ocho casos ficticios 
 php bin/cake.php core_demo atletalab_local
 ```
 
-La opción `--starter-athletes` añade ejemplos para los cuatro atletas de la instalación inicial. En **Evaluaciones → Detalles**, el entrenador puede consultar las semanas de ejemplo y las series por fecha.
+La opción `--starter-athletes` añade ejemplos para los cuatro atletas de la instalación inicial en una base de pruebas. La semilla habitual añade atletas ficticios con planes publicados, registros por serie y evaluaciones. En **Evaluaciones → Detalles**, el entrenador puede consultar las semanas de ejemplo y las series por fecha.
+
+En una base local aislada, `php bin/cake.php core_demo atletalab_local --feedback` añade tres ejecuciones de **Cuerpo completo · Hipertrofia intermedia**. Dos ya están cerradas y la de **Marta Ejemplo** queda lista para revisar y cerrar. Registra otro atleta de prueba del mismo perfil, asígnalo a Sara y revisa su evaluación inicial. Compara las plantillas de referencia antes y después de cerrar la rutina de Marta como completada. Al contar tres atletas elegibles, la plantilla muestra IEH 98,00. El resultado se agrega al historial de demostración.
 
 ### Recuperación en local
 

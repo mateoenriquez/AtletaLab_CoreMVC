@@ -21,7 +21,8 @@ final class TestDatabase
         try {
             foreach (['training_attention', 'training_approvals', 'training_evaluations', 'training_corrections', 'training_revisions', 'training_sessions',
                 'program_versions', 'program_drafts', 'program_templates', 'responsibility_events', 'trainer_responsibilities', 'workout_logs',
-                'routine_exercises', 'routines', 'account_email_codes', 'account_avatar_photos', 'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
+                'routine_exercises', 'routines', 'account_email_codes', 'account_avatar_photos', 'athlete_intakes', 'athlete_registrations',
+                'users', 'exercises', 'objectives', 'archetypes', 'roles'] as $table) {
                 $connection->execute('DROP TABLE IF EXISTS ' . $table);
             }
         } finally {

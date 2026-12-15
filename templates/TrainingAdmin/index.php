@@ -9,6 +9,8 @@
 <ul class="workspace-list"><?php foreach ($athletes as $row): ?><li class="workspace-list__row">
     <div><strong><?= h($row['firstName'] . ' ' . $row['lastName']) ?></strong>
         <span class="workspace-list__description"><?= $row['trainerFirst'] === null ? 'Sin entrenador' : 'Entrenador asignado · ' . h($row['trainerFirst'] . ' ' . $row['trainerLast']) ?><?= $row['isDemo'] ? ' · Datos de ejemplo' : '' ?>
+            <?php if ($row['intakeGoal']): ?> · <?= h($row['intakeGoal']) ?><?php endif; ?>
+            <?php if ($row['intakeGoal'] && $row['intakePending'] && $row['responsibleId'] !== null && (int)$row['intakeReviewer'] !== (int)$row['responsibleId']): ?> · Revisión inicial pendiente<?php endif; ?>
             <?php if ($row['trainerFirst'] === null && $row['pending']): ?> · <?= (int)$row['pending'] ?> solicitudes pendientes de asignación<?php endif; ?></span></div>
     <?= $this->Html->link($row['trainerFirst'] === null ? 'Asignar entrenador' : 'Ver ficha', ['action' => 'athlete', $row['id']], ['class' => 'workspace-link']) ?>
 </li><?php endforeach; ?></ul>

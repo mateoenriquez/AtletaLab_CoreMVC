@@ -15,7 +15,7 @@ final class AccountInboxCommand extends Command
     {
         return $parser->setDescription('Consulta un código de la bandeja local de AtletaLab.')
             ->addArgument('email', ['required' => true])
-            ->addArgument('purpose', ['required' => true, 'choices' => ['change', 'reset']]);
+            ->addArgument('purpose', ['required' => true, 'choices' => ['change', 'reset', 'register']]);
     }
 
     public function execute(Arguments $args, ConsoleIo $io): int

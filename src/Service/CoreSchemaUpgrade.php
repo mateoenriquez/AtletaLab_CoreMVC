@@ -20,6 +20,7 @@ final class CoreSchemaUpgrade
             $this->upgrade($db);
             $this->upgradeAccounts($db);
             $this->upgradeAvatarPhoto($db);
+            $this->upgradeAthleteRegistration($db);
             $this->upgradeAutomation($db);
             if ($db->execute("SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'routines' AND COLUMN_NAME = 'trainerId' AND IS_NULLABLE = 'NO'")->fetch('assoc')) {
                 $db->execute('ALTER TABLE routines MODIFY trainerId INT NULL');
@@ -158,6 +159,25 @@ final class CoreSchemaUpgrade
             throw new RuntimeException('No se encontró el esquema de fotos de perfil.');
         }
         $db->execute(rtrim(trim($matches[1]), ';'));
+        $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
+    }
+
+    private function upgradeAthleteRegistration(Connection $db): void
+    {
+        $version = '2026-12-athlete-registration';
+        if ($db->execute('SELECT version FROM schema_changes WHERE version = ?', [$version])->fetch('assoc')) {
+            return;
+        }
+
+        $schema = file_get_contents(CONFIG . 'schema' . DS . 'atletalab.sql');
+        if (!preg_match('/-- BEGIN ATHLETE REGISTRATION\R(.*?)-- END ATHLETE REGISTRATION/s', $schema, $match)) {
+            throw new RuntimeException('No se encontró el esquema de registro de atletas.');
+        }
+        foreach (explode(';', $match[1]) as $statement) {
+            if (trim($statement) !== '') {
+                $db->execute($statement);
+            }
+        }
         $db->insert('schema_changes', ['version' => $version, 'appliedAt' => TrainingCalendar::utc(TrainingCalendar::now())]);
     }
 

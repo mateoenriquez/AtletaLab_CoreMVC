@@ -30,7 +30,8 @@ class AppController extends Controller
     {
         parent::beforeFilter($event);
         $action = $this->request->getParam('action');
-        if (($this->getName() === 'Users' && $action === 'login') || ($this->getName() === 'Account' && $action === 'recover')) {
+        if (($this->getName() === 'Users' && $action === 'login') || ($this->getName() === 'Account' && $action === 'recover')
+            || ($this->getName() === 'Registration' && in_array($action, ['index', 'verify'], true))) {
             return;
         }
         $identity = $this->Authentication->getIdentity();

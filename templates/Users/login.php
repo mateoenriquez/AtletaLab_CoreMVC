@@ -7,3 +7,4 @@
     <?= $this->Form->button('Iniciar sesión', ['class' => 'workspace-button workspace-button--primary']) ?>
 <?= $this->Form->end() ?>
 <p class="auth-page__switch"><?= $this->Html->link('Olvidé mi contraseña', ['controller' => 'Account', 'action' => 'recover']) ?></p>
+<p class="auth-page__switch"><?= $this->Html->link('Registrarme como atleta', ['controller' => 'Registration', 'action' => 'index']) ?></p>

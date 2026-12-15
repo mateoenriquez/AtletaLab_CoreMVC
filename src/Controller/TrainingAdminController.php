@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Service\AthleteIntake;
 use App\Service\TrainingCalendar;
 use App\Service\TrainingInput;
 use Cake\Http\Exception\NotFoundException;
@@ -22,6 +23,10 @@ class TrainingAdminController extends TrainingController
         $athleteQuery->select([
             'id' => 'Users.id', 'firstName' => 'Users.firstName', 'lastName' => 'Users.lastName',
             'isDemo' => 'Users.isDemo', 'trainerFirst' => 't.firstName', 'trainerLast' => 't.lastName',
+            'intakeGoal' => 'o.name', 'intakeReviewer' => 'i.reviewedBy', 'responsibleId' => 'tr.trainerId',
+            'intakePending' => $athleteQuery->newExpr(
+                'NOT EXISTS (SELECT 1 FROM routines p JOIN program_versions v ON v.routineId = p.id WHERE p.athleteId = Users.id)',
+            ),
             'pending' => $athleteQuery->newExpr(
                 "(SELECT COUNT(*) FROM training_corrections c WHERE c.athleteId = Users.id AND c.status = 'pending')",
             ),
@@ -29,6 +34,8 @@ class TrainingAdminController extends TrainingController
             ->innerJoin(['r' => 'roles'], ['r.id = Users.roleId'])
             ->leftJoin(['tr' => 'trainer_responsibilities'], ['tr.athleteId = Users.id'])
             ->leftJoin(['t' => 'users'], ['t.id = tr.trainerId'])
+            ->leftJoin(['i' => 'athlete_intakes'], ['i.athleteId = Users.id'])
+            ->leftJoin(['o' => 'objectives'], ['o.id = i.objectiveId'])
             ->where(['r.code' => 'ATHLETE'])
             ->orderByAsc($athleteQuery->newExpr('tr.athleteId IS NOT NULL'))
             ->orderBy(['Users.lastName' => 'ASC', 'Users.firstName' => 'ASC', 'Users.id' => 'ASC']);
@@ -57,12 +64,15 @@ class TrainingAdminController extends TrainingController
     private function athleteDetails(int $id): void
     {
         $athlete = $this->store->athlete($id);
+        $intakes = new AthleteIntake($this->store);
+        $intake = $intakes->profile($id);
+        $needsInitialPlan = $intake !== null && $intakes->needsPlan($id);
         $trainers = $this->store->all('SELECT u.id, u.firstName, u.lastName FROM users u JOIN roles r ON r.id = u.roleId WHERE r.code = ? ORDER BY u.lastName', ['TRAINER']);
         $assignments = $this->store->all(
             'SELECT e.*, t.firstName, t.lastName FROM responsibility_events e JOIN users t ON t.id = e.trainerId '
             . 'WHERE e.athleteId = ? ORDER BY e.id DESC', [$id],
         );
-        $this->set(compact('athlete', 'trainers', 'assignments') + $this->athleteHistory($id));
+        $this->set(compact('athlete', 'trainers', 'assignments', 'intake', 'needsInitialPlan') + $this->athleteHistory($id));
     }
 
     public function addRoutine(): ?Response

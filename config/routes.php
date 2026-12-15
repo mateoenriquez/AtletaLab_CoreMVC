@@ -10,6 +10,8 @@ return static function (RouteBuilder $routes): void {
         $routes->connect('/', ['controller' => 'Dashboard', 'action' => 'index'])->setMethods(['GET']);
         $routes->connect('/users/login', ['controller' => 'Users', 'action' => 'login'])->setMethods(['GET', 'POST']);
         $routes->connect('/users/logout', ['controller' => 'Users', 'action' => 'logout'])->setMethods(['POST']);
+        $routes->connect('/registro', ['controller' => 'Registration', 'action' => 'index'])->setMethods(['GET', 'POST']);
+        $routes->connect('/registro/verificar', ['controller' => 'Registration', 'action' => 'verify'])->setMethods(['GET', 'POST']);
         $routes->connect('/mi-cuenta', ['controller' => 'Account', 'action' => 'index'])->setMethods(['GET', 'POST']);
         $routes->connect('/mi-cuenta/foto', ['controller' => 'Account', 'action' => 'photo'])->setMethods(['GET']);
         $routes->connect('/recuperar-acceso', ['controller' => 'Account', 'action' => 'recover'])->setMethods(['GET', 'POST']);
@@ -19,6 +21,7 @@ return static function (RouteBuilder $routes): void {
                 ['/trainer/demo', 'demo', ['GET', 'POST']],
                 ['/trainer/routines/add', 'selectRoutineAthlete', ['GET']],
                 ['/trainer/athletes/{id}', 'athlete', ['GET']], ['/trainer/athletes/{id}/routines/add', 'addRoutine', ['GET', 'POST']],
+                ['/trainer/athletes/{id}/intake', 'reviewIntake', ['POST']],
                 ['/trainer/sessions/{id}', 'session', ['GET']],
                 ['/trainer/routines/{id}', 'routine', ['GET']], ['/trainer/routines/{id}/edit', 'editRoutine', ['GET', 'POST']],
                 ['/trainer/routines/{id}/retire', 'retire', ['POST']], ['/trainer/routines/{id}/close', 'close', ['POST']],

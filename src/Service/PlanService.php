@@ -26,6 +26,7 @@ final class PlanService
     {
         $this->store->forAthlete($athleteId, function () use ($athleteId, $trainerId, $post, $now): void {
             $athlete = $this->store->athlete($athleteId, $trainerId);
+            (new AthleteIntake($this->store))->requireFirstCoach($athleteId, $trainerId, true);
             $templateId = TrainingInput::integer($post['templateId'] ?? null, 1, 2147483647, 'la plantilla');
             $template = $this->templateFor($athlete, $templateId);
             $items = TrainingStore::decode($template['exercises']);
@@ -72,6 +73,7 @@ final class PlanService
                 throw new NotFoundException('No se encontró el atleta.');
             }
             $athlete = $this->store->athlete($athleteId, $role === 'TRAINER' ? $authorId : null);
+            $firstCoachedPlan = (new AthleteIntake($this->store))->requireFirstCoach($athleteId, $authorId, $role === 'TRAINER');
             if ($routineId === null && $athlete['trainerId'] === null) {
                 $column = $this->store->db->getSchemaCollection()->describe('routines')->getColumn('trainerId');
                 if (empty($column['null'])) {
@@ -120,6 +122,8 @@ final class PlanService
                 if (!$this->matchesTemplate($template, $rules, $signature)) {
                     throw new DomainException('Usa los ejercicios, series y metas de la plantilla o crea un plan propio.');
                 }
+            } elseif ($firstCoachedPlan) {
+                $templateId = $this->initialTemplate($rules, $signature, $isDemo, $sharedTitle);
             } else {
                 $templateId = $this->resolveTemplate($templateId, $isDemo, $rules, $signature, $title, $sharedTitle);
             }
@@ -180,6 +184,28 @@ final class PlanService
 
             return $routineId;
         });
+    }
+
+    private function initialTemplate(array $rules, array $structure, int $demo, string $title): int
+    {
+        $key = TrainingStore::json([$rules['archetypeId'], $rules['objectiveId'], $structure]);
+        $code = 'INI-' . strtoupper(substr(hash('sha256', $key), 0, 24));
+        $title = $title !== '' ? $title : mb_substr('Estructura inicial · ' . $rules['objective'] . ' · ' . $rules['archetype'], 0, 100);
+        $mysql = $this->store->db->getDriver() instanceof Mysql;
+        $conflict = $mysql ? ' ON DUPLICATE KEY UPDATE id = id' : ' ON CONFLICT(code, versionNo, isDemo) DO NOTHING';
+        $this->store->db->execute(
+            'INSERT INTO program_templates (code, versionNo, title, archetypeId, objectiveId, isDemo, isShared, exercises) '
+            . 'VALUES (?, 1, ?, ?, ?, ?, 1, ?)' . $conflict,
+            [$code, $title, $rules['archetypeId'], $rules['objectiveId'], $demo, TrainingStore::json($structure)],
+        );
+        $template = $this->store->one(
+            'SELECT * FROM program_templates WHERE code = ? AND versionNo = 1 AND isDemo = ?' . ($mysql ? ' FOR UPDATE' : ''), [$code, $demo],
+        );
+        if (!$template || !$this->matchesTemplate($template, $rules, $structure)) {
+            throw new DomainException('No se encontró la estructura inicial compatible.');
+        }
+
+        return (int)$template['id'];
     }
 
     private function resolveTemplate(int $templateId, int $demo, array $rules, array $structure, string $title, string $sharedTitle): int

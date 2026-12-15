@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Service\AthleteIntake;
 use App\Service\EvaluationService;
 use App\Service\PlanService;
 use App\Service\SessionService;
@@ -19,6 +20,9 @@ class AthleteController extends TrainingController
     public function index(): void
     {
         $this->request->allowMethod(['get']);
+        $intakes = new AthleteIntake($this->store);
+        $intake = $intakes->needsPlan($this->actorId()) ? $intakes->profile($this->actorId()) : null;
+        $responsibleId = $intake ? $this->store->athlete($this->actorId())['trainerId'] : null;
         $routines = $this->routineSummaries($this->store->routines($this->actorId(), true));
         $plans = $this->store->latestPlans(array_map('intval', array_column($routines, 'id')));
         $now = TrainingCalendar::now();
@@ -28,13 +32,14 @@ class AthleteController extends TrainingController
             $routine['today'] = count(TrainingSchedule::itemsFor($items, $now));
         }
         unset($routine);
-        $this->set(compact('routines'));
+        $this->set(compact('routines', 'intake', 'responsibleId'));
     }
 
     public function routines(): void
     {
         $this->request->allowMethod(['get']);
         $this->set('routines', $this->routineSummaries($this->store->routines($this->actorId())));
+        $this->set('needsInitialPlan', (new AthleteIntake($this->store))->needsPlan($this->actorId()));
     }
 
     public function routine(string $id): void

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Controller;
 
+use App\Service\AthleteIntake;
 use App\Service\CoachQueue;
 use App\Service\CoreDemoLab;
 use App\Service\EvaluationService;
@@ -69,12 +70,35 @@ class TrainerController extends TrainingController
     {
         $this->request->allowMethod(['get']);
         $athlete = $this->store->athlete($this->routeId($id), $this->actorId());
+        $intakes = new AthleteIntake($this->store);
+        $intake = $intakes->profile((int)$athlete['id']);
+        $needsInitialPlan = $intake !== null && $intakes->needsPlan((int)$athlete['id']);
+        $needsIntakeReview = $needsInitialPlan && (int)$intake['reviewedBy'] !== $this->actorId();
+        $intakeOptions = $needsInitialPlan
+            ? array_column($this->store->all('SELECT id, name FROM archetypes ORDER BY id'), 'name', 'id') : [];
         $routines = $this->routineSummaries($this->store->routines((int)$athlete['id']));
         $draft = $this->store->one('SELECT d.savedAt FROM program_drafts d JOIN program_templates p ON p.id = d.templateId '
             . 'WHERE d.athleteId = ? AND p.archetypeId = ? AND p.isDemo = ?',
             [(int)$athlete['id'], (int)$athlete['archetypeId'], (int)$athlete['isDemo']],
         );
-        $this->set(compact('athlete', 'routines', 'draft') + $this->athleteHistory((int)$athlete['id']));
+        $this->set(compact('athlete', 'routines', 'draft', 'intake', 'needsIntakeReview', 'intakeOptions', 'needsInitialPlan')
+            + $this->athleteHistory((int)$athlete['id']));
+    }
+
+    public function reviewIntake(string $id): Response
+    {
+        $this->request->allowMethod(['post']);
+        $athleteId = $this->routeId($id);
+        try {
+            (new AthleteIntake($this->store))->review(
+                $athleteId, $this->actorId(), $this->request->getData('archetypeId'), TrainingCalendar::now(),
+            );
+            $this->Flash->success('Evaluación inicial revisada. Ya puedes preparar el primer plan.');
+        } catch (DomainException $error) {
+            return $this->commandError($error);
+        }
+
+        return $this->redirect(['action' => 'athlete', $athleteId]);
     }
 
     public function routines(): void
@@ -146,7 +170,18 @@ class TrainerController extends TrainingController
         $policy = $plan['snapshot']['autoProgression'] ?? [];
         $autoProgression = ($policy['trainerId'] ?? null) === $this->actorId()
             && ($policy['responsibilityVersion'] ?? null) === $this->store->responsibilityVersion((int)$athlete['id']);
-        $this->set(compact('routine', 'athlete', 'plan', 'items', 'evaluations', 'week', 'versions', 'return', 'autoProgression')
+        $closeEvidence = null;
+        if ($routine['closedAt'] !== null && $plan && $routine['templateVersionId']) {
+            $template = $this->store->one('SELECT title, isShared FROM program_templates WHERE id = ?', [(int)$routine['templateVersionId']]);
+            if (!empty($template['isShared'])) {
+                $final = $routine['finalEvaluationId'] ? $this->store->one('SELECT result FROM training_evaluations WHERE id = ?', [(int)$routine['finalEvaluationId']]) : null;
+                $closeEvidence = $template + RecommendationService::score([[
+                    'athleteId' => (int)$athlete['id'], 'closeReason' => $routine['closeReason'],
+                    'result' => $final['result'] ?? null, 'snapshot' => TrainingStore::json($plan['snapshot']),
+                ]]);
+            }
+        }
+        $this->set(compact('routine', 'athlete', 'plan', 'items', 'evaluations', 'week', 'versions', 'return', 'autoProgression', 'closeEvidence')
             + $this->sessionHistory((int)$athlete['id'], (int)$routine['id']));
     }
 

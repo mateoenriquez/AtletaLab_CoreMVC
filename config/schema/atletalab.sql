@@ -348,6 +348,49 @@ INSERT INTO objectives (id, code, name, targetRepMin, targetRepMax, minSuccessRa
     (2, 'HIPERTROFIA', 'Hipertrofia muscular', 8, 12, 80.00),
     (3, 'RESISTENCIA', 'Resistencia muscular', 15, 20, 75.00);
 
+-- BEGIN ATHLETE REGISTRATION
+CREATE TABLE IF NOT EXISTS athlete_registrations (
+    email VARCHAR(200) PRIMARY KEY,
+    firstName VARCHAR(50) NOT NULL,
+    lastName VARCHAR(50) NOT NULL,
+    birthDate DATE NOT NULL,
+    passwordHash VARCHAR(200) NOT NULL,
+    archetypeId INT NOT NULL,
+    objectiveId INT NOT NULL,
+    experienceMonths SMALLINT UNSIGNED NOT NULL,
+    weeklySessions TINYINT UNSIGNED NOT NULL,
+    codeDigest CHAR(64) NOT NULL,
+    selector CHAR(32) NOT NULL,
+    attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    issuedAt INT UNSIGNED NOT NULL,
+    expiresAt INT UNSIGNED NOT NULL,
+    KEY idx_athlete_registrations_expiry (expiresAt)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS athlete_intakes (
+    athleteId INT PRIMARY KEY,
+    archetypeId INT NOT NULL,
+    objectiveId INT NOT NULL,
+    experienceMonths SMALLINT UNSIGNED NOT NULL,
+    weeklySessions TINYINT UNSIGNED NOT NULL,
+    registeredAt DATETIME NOT NULL,
+    reviewedAt DATETIME NULL,
+    reviewedBy INT NULL,
+    FOREIGN KEY (athleteId) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (archetypeId) REFERENCES archetypes(id),
+    FOREIGN KEY (objectiveId) REFERENCES objectives(id),
+    FOREIGN KEY (reviewedBy) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO objectives (code, name, targetRepMin, targetRepMax, minSuccessRate)
+SELECT 'DEFINICION', 'Definición', 10, 15, 80.00
+WHERE NOT EXISTS (SELECT 1 FROM objectives WHERE code = 'DEFINICION');
+
+INSERT INTO objectives (code, name, targetRepMin, targetRepMax, minSuccessRate)
+SELECT 'HIBRIDO_FUNCIONAL', 'Híbrido funcional', 8, 15, 80.00
+WHERE NOT EXISTS (SELECT 1 FROM objectives WHERE code = 'HIBRIDO_FUNCIONAL');
+-- END ATHLETE REGISTRATION
+
 INSERT INTO exercises (id, code, name, muscleGroup, fatigueCoefficient, description) VALUES
     (1, 'PRESS_BANCA', 'Press de banca', 'Pecho', 1.50, 'Empuje horizontal con barra y control del descenso.'),
     (2, 'APERTURAS', 'Aperturas con mancuernas', 'Pecho', 0.85, 'Aducción horizontal con carga moderada.'),

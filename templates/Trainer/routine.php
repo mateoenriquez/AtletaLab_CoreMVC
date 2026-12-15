@@ -10,6 +10,14 @@ $previousVersions = array_slice($versions, 1);
     <?php endif; ?></header>
 <?php if (!empty($routine['description'])): ?><p><?= h($routine['description']) ?></p><?php endif; ?>
 <?php if ($routine['retiredAt']): ?><p class="workspace-note">Retirada · <?= h($routine['retireReason']) ?></p><?php endif; ?>
+<?php if ($closeEvidence): ?>
+    <section class="workspace-section">
+        <h2>Evidencia para futuras recomendaciones</h2>
+        <p><?= h($closeEvidence['title']) ?> · <?= $closeEvidence['closedRuns'] ? 'Resultado de cierre incorporado.' : 'Cierre conservado en la ficha.' ?>
+            <?= $closeEvidence['perRuns'] ? 'La evaluación final aporta un PER comparable.' : 'Esta ejecución carece de un PER compatible para el índice.' ?></p>
+        <?php if ($routine['finalEvaluationId']): ?><?= $this->Html->link('Ver evaluación final', ['action' => 'evaluation', $routine['finalEvaluationId']]) ?><?php endif; ?>
+    </section>
+<?php endif; ?>
 <?= $this->element('Training/deload_return') ?>
 <?php if ($autoProgression): ?>
     <p class="workspace-note">Límite de aumento automático autorizado <?= h(\App\Service\PlanService::decimal($plan['snapshot']['autoProgression']['maxBasisPoints'])) ?> % por ejercicio.</p>

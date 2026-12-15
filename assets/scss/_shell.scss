@@ -97,9 +97,11 @@
     &__content h1 { font-size: clamp(2rem, 4vw, 3rem); margin: 0 0 9px; letter-spacing: -.045em; line-height: 1.06; }
     &__hint { margin: 0 0 24px; color: #526683; }
     &__form { display: grid; gap: 14px; margin-block: 16px; }
+    &__fields { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 12px 15px 15px; border: 1px solid #d5dee9; border-radius: 10px; }
+    &__fields legend { padding-inline: 6px; font-weight: 700; }
     &__form > .workspace-button { min-height: 45px; }
     &__form label { font-weight: 650; }
-    &__form input { width: 100%; margin-top: 4px; }
+    &__form input, &__form select { width: 100%; margin-top: 4px; }
     &__visual { min-height: 100%; position: relative; background: #132642; }
     &__visual img { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 54% 48%; }
     &__switch { margin-top: 22px; }

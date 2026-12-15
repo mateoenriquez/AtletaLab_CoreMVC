@@ -31,6 +31,20 @@ CREATE TABLE objectives (
     createdAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP, updatedAt TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CHECK (targetRepMax >= targetRepMin)
 );
+CREATE TABLE athlete_registrations (
+    email VARCHAR(200) PRIMARY KEY,
+    firstName VARCHAR(50) NOT NULL, lastName VARCHAR(50) NOT NULL, birthDate DATE NOT NULL,
+    passwordHash VARCHAR(200) NOT NULL, archetypeId INT NOT NULL, objectiveId INT NOT NULL,
+    experienceMonths INT NOT NULL, weeklySessions INT NOT NULL,
+    codeDigest CHAR(64) NOT NULL, selector CHAR(32) NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0, issuedAt INTEGER NOT NULL, expiresAt INTEGER NOT NULL
+);
+CREATE TABLE athlete_intakes (
+    athleteId INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    archetypeId INT NOT NULL REFERENCES archetypes(id), objectiveId INT NOT NULL REFERENCES objectives(id),
+    experienceMonths INT NOT NULL, weeklySessions INT NOT NULL, registeredAt DATETIME NOT NULL,
+    reviewedAt DATETIME NULL, reviewedBy INT NULL REFERENCES users(id)
+);
 CREATE TABLE exercises (
     id INTEGER PRIMARY KEY AUTOINCREMENT, code VARCHAR(20) NOT NULL UNIQUE, name VARCHAR(100) NOT NULL, muscleGroup VARCHAR(20) NOT NULL,
     fatigueCoefficient DECIMAL(4,2) NOT NULL, description VARCHAR(200),
