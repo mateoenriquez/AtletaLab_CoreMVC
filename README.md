@@ -168,7 +168,24 @@ La tarea evalúa la última semana cerrada y aplica los aumentos o retornos auto
 
 ## Estado, mejoras y limitaciones
 
-- **Entrega cerrada y desplegada.** Se verificaron los tres roles en una copia de prueba en Alwaysdata, la recepción de códigos en un buzón real y la ejecución de `core_tick`. Una prueba aislada de MariaDB generó una evaluación y aplicó un aumento autorizado. La repetición de la tarea dejó los totales en cero.
+La entrega está cerrada y la aplicación está desplegada en Alwaysdata. Las pruebas de registro y auditoría del Core se ejecutaron en una copia privada con SQLite y datos ficticios. La base de producción se mantuvo intacta durante esas pruebas.
+
+### Checklist final
+
+| Comprobación | ¿Verificada? | Resultado |
+| --- | --- | --- |
+| Despliegue, respaldo y migración | Sí | Se respaldó la base antes de migrarla. La versión con registro de atletas y rutinas de demostración está publicada en Alwaysdata. |
+| Acceso de ADMIN, TRAINER y ATHLETE | Sí | Se comprobó el acceso a los tres paneles en una copia de prueba. |
+| Registro de atletas por correo | Sí | Llegó un código nuevo al buzón de prueba. Al validarlo, se creó el perfil ficticio **Intermedio · Hipertrofia** y el atleta pudo iniciar sesión. |
+| Recuperación de acceso por correo | Sí | Se comprobó la recepción del código de recuperación en un buzón de prueba. |
+| Auditoría y retroalimentación del Core | Sí | El entrenador cerró la rutina de Marta Ejemplo con el objetivo completado. La plantilla pasó de 2 a 3 atletas con PER comparable y el Core la recomendó con un IEH de 98,00. |
+| Separación de la evidencia de demostración | Sí | Se comprobó que las recomendaciones para el origen real excluyen la plantilla ficticia. |
+| Tarea programada `core_tick` | Sí | En una prueba aislada de MariaDB, generó una evaluación y aplicó un aumento autorizado. La segunda ejecución dejó los contadores en cero. |
+| Código publicado y pruebas automatizadas | Sí | Se publicó la versión de la aplicación en `main` y pasaron las 223 pruebas. [Commit de la aplicación](https://github.com/mateoenriquez/AtletaLab_CoreMVC/commit/8c1467ed2eb1c1439a429da894202be994143c28) |
+| Limpieza de la copia de prueba | Sí | Se eliminaron la copia privada y su base SQLite. El panel de Alwaysdata confirmó la revocación de la clave SSH temporal. |
+
+### Alcance y mejoras
+
 - **Alcance actual.** Las evaluaciones automáticas cubren la última semana cerrada. El entrenador puede seleccionar semanas anteriores en la ficha de la rutina. Los registros heredados sin detalle por serie se conservan como resúmenes históricos.
 - **Posibles mejoras.** Ampliar el análisis con repeticiones en reserva (RIR), estimación de una repetición máxima (e1RM) y duración de la sesión. El modelo actual usa las series, las cargas y el RPE.
 
